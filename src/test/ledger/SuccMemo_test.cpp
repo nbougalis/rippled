@@ -5,6 +5,7 @@
 #include <xrpl/basics/base_uint.h>
 #include <xrpl/beast/unit_test/suite.h>
 #include <xrpl/beast/utility/Journal.h>
+#include <xrpl/beast/utility/instrumentation.h>
 #include <xrpl/ledger/ApplyView.h>
 #include <xrpl/ledger/ApplyViewImpl.h>
 #include <xrpl/ledger/OpenView.h>
@@ -16,6 +17,7 @@
 #include <xrpl/protocol/SField.h>
 #include <xrpl/protocol/STLedgerEntry.h>
 
+#include <array>
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
@@ -25,6 +27,7 @@
 #include <random>
 #include <set>
 #include <thread>
+#include <utility>
 #include <vector>
 
 namespace xrpl::test {
@@ -39,10 +42,25 @@ class SuccMemo_test : public beast::unit_test::Suite
     using key_type = ReadView::key_type;
     using Model = std::set<key_type>;
 
+    // Every key used in this file, precomputed: kKeys[i] is the uint256 with
+    // numeric value i. Test ids are small integers, so a table indexed at
+    // run time keeps integer-to-key conversion in one place and lets every
+    // key be a compile-time constant.
+    static constexpr auto kKeys = []<std::size_t... I>(std::index_sequence<I...>) {
+        return std::array{UInt256{I}...};
+    }(std::make_index_sequence<256>{});
+
+    static key_type const&
+    keyOf(std::size_t id)
+    {
+        XRPL_ASSERT(id < kKeys.size(), "xrpl::test::SuccMemo_test::keyOf : id in range");
+        return kKeys[id];
+    }
+
     static Keylet
     k(std::uint64_t id)
     {
-        return Keylet{ltACCOUNT_ROOT, UInt256(id)};
+        return Keylet{ltACCOUNT_ROOT, keyOf(id)};
     }
 
     static SLE::pointer
@@ -58,7 +76,7 @@ class SuccMemo_test : public beast::unit_test::Suite
     {
         openLedger.modify([](OpenView& view, beast::Journal) {
             std::optional<UInt256> next;
-            next.emplace(0);
+            next.emplace();
             for (;;)
             {
                 next = view.succ(*next);
@@ -92,7 +110,7 @@ class SuccMemo_test : public beast::unit_test::Suite
         {
             // NOLINTNEXTLINE(misc-const-correctness)
             std::uniform_int_distribution<std::uint64_t> id(0, universe + 1);
-            return UInt256(id(rng));
+            return keyOf(id(rng));
         }
         key_type x;
         // NOLINTNEXTLINE(misc-const-correctness)
@@ -115,7 +133,7 @@ class SuccMemo_test : public beast::unit_test::Suite
             std::optional<key_type> last;
             if (coin(rng) == 0)
                 last = randomKey(rng, universe);
-            key_type const key = UInt256(id);
+            key_type const key = keyOf(id);
             if (v.succ(key, last) != refSucc(m, key, last))
                 ++mismatches;
         }
@@ -319,10 +337,10 @@ class SuccMemo_test : public beast::unit_test::Suite
             std::uniform_int_distribution<int> coin(0, 2);
             for (int i = 0; i < 2000; ++i)
             {
-                key_type const key = UInt256(id(rng));
+                key_type const key = keyOf(id(rng));
                 std::optional<key_type> last;
                 if (coin(rng) == 0)
-                    last = UInt256(id(rng));
+                    last = keyOf(id(rng));
                 if (published.succ(key, last) != refSucc(model, key, last))
                     ++mismatches;
             }
@@ -342,7 +360,7 @@ class SuccMemo_test : public beast::unit_test::Suite
             OpenView const copy(published);
             for (int q = 0; q < 50; ++q)
             {
-                key_type const key = UInt256(id(rng));
+                key_type const key = keyOf(id(rng));
                 if (copy.succ(key) != refSucc(model, key, std::nullopt))
                     ++mismatches;
             }
