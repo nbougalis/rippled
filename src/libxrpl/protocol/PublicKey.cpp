@@ -63,7 +63,7 @@ ed25519Canonical(Slice sig) noexcept
     std::array<std::uint8_t, UInt256::kBytes> scalar{};
     std::ranges::reverse_copy(sig + 32, scalar.begin());
 
-    return UInt256::fromRaw(scalar) < ed25519SubgroupOrder;
+    return UInt256{scalar} < ed25519SubgroupOrder;
 }
 }  // namespace
 
@@ -238,11 +238,9 @@ verify(PublicKey const& publicKey, Slice msg, Slice sig) noexcept
 NodeID
 calcNodeID(PublicKey const& pk)
 {
-    static_assert(NodeID::kBytes == sizeof(RipeshaHasher::ResultType));
-
     RipeshaHasher h;
     h(pk.data(), pk.size());
-    return NodeID::fromRaw(static_cast<RipeshaHasher::ResultType>(h));
+    return NodeID{static_cast<RipeshaHasher::ResultType>(h)};
 }
 
 }  // namespace xrpl

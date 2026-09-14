@@ -8,6 +8,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <type_traits>
 
 namespace xrpl {
@@ -182,7 +183,7 @@ public:
     operator ResultType() noexcept
     {
         auto const digest = Sha512Hasher::ResultType(h_);
-        return ResultType::fromVoid(digest.data());
+        return ResultType{std::span{digest}.first<ResultType::size()>()};
     }
 
 private:

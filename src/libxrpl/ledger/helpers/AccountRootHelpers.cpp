@@ -507,7 +507,7 @@ pseudoAccountAddress(ReadView const& view, UInt256 const& pseudoOwnerKey)
         RipeshaHasher rsh;
         auto const hash = sha512Half(i, view.header().parentHash, pseudoOwnerKey);
         rsh(hash.data(), hash.size());
-        AccountID const ret = AccountID::fromRaw(static_cast<RipeshaHasher::ResultType>(rsh));
+        AccountID const ret{static_cast<RipeshaHasher::ResultType>(rsh)};
         if (!view.read(keylet::account(ret)))
             return ret;
     }

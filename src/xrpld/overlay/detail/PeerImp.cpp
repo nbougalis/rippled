@@ -3709,7 +3709,8 @@ PeerImp::processGetObjectByHash(std::shared_ptr<protocol::TMGetObjectByHash> con
         if (budget.isExhausted())
             break;
 
-        UInt256 const hash = UInt256::fromRaw(obj.hash());
+        // The size of every hash was checked above.
+        UInt256 const hash = *UInt256::fromRaw(obj.hash());
         if (!repeats.insert(hash))
             continue;
         // VFALCO TODO Move this someplace more sensible so we don't
@@ -3992,7 +3993,8 @@ PeerImp::doTransactions(std::shared_ptr<protocol::TMGetObjectByHash> const& pack
         if (budget.isExhausted())
             break;
 
-        auto const hash{UInt256::fromRaw(obj.hash())};
+        // The size of every hash was checked above.
+        UInt256 const hash = *UInt256::fromRaw(obj.hash());
         if (!repeats.insert(hash))
             continue;
 
@@ -4367,8 +4369,13 @@ PeerImp::getLedger(std::shared_ptr<protocol::TMGetLedger> const& m)
 
     if (m->has_ledgerhash())
     {
-        // Attempt to find ledger by hash
-        UInt256 const ledgerHash = UInt256::fromRaw(m->ledgerhash());
+        // Attempt to find ledger by hash. Its length was validated in onMessage(TMGetLedger).
+        auto const parsedLedgerHash = UInt256::fromRaw(m->ledgerhash());
+        XRPL_ASSERT(parsedLedgerHash, "xrpl::PeerImp::getLedger : ledger hash validated upstream");
+        if (!parsedLedgerHash)
+            return {};
+
+        UInt256 const ledgerHash = *parsedLedgerHash;
         ledger = app_.getLedgerMaster().getLedgerByHash(ledgerHash);
         if (!ledger)
         {
@@ -4452,7 +4459,13 @@ PeerImp::getTxSet(std::shared_ptr<protocol::TMGetLedger> const& m) const
 {
     JLOG(pJournal_.trace()) << "getTxSet: TX set";
 
-    UInt256 const txSetHash = UInt256::fromRaw(m->ledgerhash());
+    // Presence and length validated in onMessage(TMGetLedger) for liTS_CANDIDATE.
+    auto const parsedTxSetHash = UInt256::fromRaw(m->ledgerhash());
+    XRPL_ASSERT(parsedTxSetHash, "xrpl::PeerImp::getTxSet : tx set hash validated upstream");
+    if (!parsedTxSetHash)
+        return {};
+
+    UInt256 const txSetHash = *parsedTxSetHash;
     std::shared_ptr<SHAMap> shaMap{app_.getInboundTransactions().getSet(txSetHash, false)};
     if (!shaMap)
     {

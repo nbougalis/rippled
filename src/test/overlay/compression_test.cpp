@@ -242,7 +242,7 @@ public:
         ledgerData->set_requestcookie(123456789);
         ledgerData->set_error(protocol::TMReplyError::reNO_LEDGER);
         ledgerData->mutable_nodes()->Reserve(n);
-        UInt256 parentHash(0);
+        UInt256 parentHash{};
 
         NetClock::Duration const resolution{10};
         NetClock::TimePoint ct{resolution};
