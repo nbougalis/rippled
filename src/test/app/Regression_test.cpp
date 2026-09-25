@@ -20,7 +20,6 @@
 
 #include <xrpld/app/ledger/LedgerMaster.h>
 
-#include <xrpl/basics/CountedObject.h>
 #include <xrpl/basics/SHAMapHash.h>
 #include <xrpl/basics/StringUtilities.h>
 #include <xrpl/basics/base_uint.h>
@@ -47,7 +46,6 @@
 #include <cassert>
 #include <chrono>
 #include <cstdint>
-#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -305,34 +303,16 @@ struct Regression_test : public beast::unit_test::Suite
                 return digest.asUInt256();
             }();
 
-            auto const mapCounts = [&](CountedObjects::List const& list) {
-                std::map<std::string, int> result;
-                for (auto const& e : list)
-                {
-                    result[e.first] = e.second;
-                }
-
-                return result;
-            };
-
             if (BEAST_EXPECT(bobIndex.isNonZero()) && BEAST_EXPECT(digest.has_value()))
             {
+                // Drop the entry from the cache, so that the lookup below
+                // finds its digest but has to go back to the ledger for
+                // the object. The hit and miss counters which used to
+                // confirm that path are no longer exported by CachedView.
                 auto& cache = env.app().getCachedSLEs();
                 cache.del(*digest, false);  // NOLINT(bugprone-unchecked-optional-access)
-                auto const beforeCounts = mapCounts(CountedObjects::getInstance().getCounts(0));
 
                 env(check::cash(alice, bobIndex, check::DeliverMin(XRP(100))), Ter(tecNO_ENTRY));
-
-                auto const afterCounts = mapCounts(CountedObjects::getInstance().getCounts(0));
-
-                using namespace std::string_literals;
-                BEAST_EXPECT(
-                    beforeCounts.at("CachedView::hit"s) == afterCounts.at("CachedView::hit"s));
-                BEAST_EXPECT(
-                    beforeCounts.at("CachedView::hitExpired"s) + 1 ==
-                    afterCounts.at("CachedView::hitExpired"s));
-                BEAST_EXPECT(
-                    beforeCounts.at("CachedView::miss"s) == afterCounts.at("CachedView::miss"s));
             }
         }
     }

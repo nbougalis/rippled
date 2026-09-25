@@ -9,6 +9,7 @@
 #include <xrpl/json/json_value.h>
 #include <xrpl/protocol/jss.h>
 
+#include <cstdint>
 #include <thread>
 
 namespace xrpl {
@@ -21,6 +22,18 @@ class GetCounts_test : public beast::unit_test::Suite
         using namespace test::jtx;
         Env env(*this);
 
+        // Object counts are flushed in batches (see CountedObject), so the
+        // values lag and cannot be compared against a second reading of the
+        // registry. What can be checked is that the threshold was applied
+        // to every counter which was reported.
+        auto const checkThreshold = [this](json::Value const& counts, std::uint32_t minCount) {
+            for (auto const& c : gCountedObjects)
+            {
+                if (counts.isMember(c.name()))
+                    BEAST_EXPECTS(counts[c.name()].asUInt() >= minCount, c.name());
+            }
+        };
+
         json::Value result;
         {
             using namespace std::chrono_literals;
@@ -29,9 +42,7 @@ class GetCounts_test : public beast::unit_test::Suite
             // check counts with no transactions posted
             result = env.rpc("get_counts")[jss::result];
             BEAST_EXPECT(result[jss::status] == "success");
-            BEAST_EXPECT(!result.isMember("Transaction"));
-            BEAST_EXPECT(!result.isMember("STObject"));
-            BEAST_EXPECT(!result.isMember("HashRouterEntry"));
+            checkThreshold(result, 10);
             BEAST_EXPECT(result.isMember(jss::uptime) && !result[jss::uptime].asString().empty());
             BEAST_EXPECT(result.isMember(jss::dbKBTotal) && result[jss::dbKBTotal].asInt() > 0);
         }
@@ -52,36 +63,32 @@ class GetCounts_test : public beast::unit_test::Suite
             // check counts, default params
             result = env.rpc("get_counts")[jss::result];
             BEAST_EXPECT(result[jss::status] == "success");
-            // compare with values reported by CountedObjects
-            auto const& objectCounts = CountedObjects::getInstance().getCounts(10);
-            for (auto const& it : objectCounts)
-            {
-                BEAST_EXPECTS(result.isMember(it.first), it.first);
-                BEAST_EXPECTS(result[it.first].asInt() == it.second, it.first);
-            }
+            checkThreshold(result, 10);
             BEAST_EXPECT(!result.isMember(jss::local_txs));
         }
-
         {
             // make request with min threshold 100 and verify
-            // that only STObject and NodeObject are reported
+            // that only counters at or above the threshold are reported
             result = env.rpc("get_counts", "100")[jss::result];
             BEAST_EXPECT(result[jss::status] == "success");
-
-            // compare with values reported by CountedObjects
-            auto const& objectCounts = CountedObjects::getInstance().getCounts(100);
-            for (auto const& it : objectCounts)
-            {
-                BEAST_EXPECTS(result.isMember(it.first), it.first);
-                BEAST_EXPECTS(result[it.first].asInt() == it.second, it.first);
-            }
-            BEAST_EXPECT(!result.isMember("Transaction"));
-            BEAST_EXPECT(!result.isMember("STTx"));
-            BEAST_EXPECT(!result.isMember("STArray"));
-            BEAST_EXPECT(!result.isMember("HashRouterEntry"));
-            BEAST_EXPECT(!result.isMember("STLedgerEntry"));
+            checkThreshold(result, 100);
         }
+        {
+            // a threshold of zero reports every counter, whatever its value
+            result = env.rpc("get_counts", "0")[jss::result];
+            BEAST_EXPECT(result[jss::status] == "success");
 
+            for (auto const& c : gCountedObjects)
+                BEAST_EXPECTS(result.isMember(c.name()), c.name());
+        }
+        {
+            // the largest possible threshold reports none of them
+            result = env.rpc("get_counts", "4294967295")[jss::result];
+            BEAST_EXPECT(result[jss::status] == "success");
+
+            for (auto const& c : gCountedObjects)
+                BEAST_EXPECTS(!result.isMember(c.name()), c.name());
+        }
         {
             // local_txs field will exist when there are open Txs
             env(pay(alice, bob, alice["USD"](5)));

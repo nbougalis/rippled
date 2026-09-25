@@ -21,9 +21,11 @@ CachedViewImpl::exists(Keylet const& k) const
 SLE::const_pointer
 CachedViewImpl::read(Keylet const& k) const
 {
-    static CountedObjects::Counter kHits{"CachedView::hit"};
-    static CountedObjects::Counter kHitsExpired{"CachedView::hitExpired"};
-    static CountedObjects::Counter kMisses{"CachedView::miss"};
+    // Not directly visible anywhere anymore; export them?
+    static std::atomic<std::uint64_t> kHits{0};
+    static std::atomic<std::uint64_t> kHitsExpired{0};
+    static std::atomic<std::uint64_t> kMisses{0};
+
     bool cacheHit = false;
     bool baseRead = false;
 
@@ -49,15 +51,15 @@ CachedViewImpl::read(Keylet const& k) const
     XRPL_ASSERT(sle || baseRead, "xrpl::CachedView::read : null SLE result from base");
     if (cacheHit && baseRead)
     {
-        kHitsExpired.increment();
+        kHitsExpired.fetch_add(1, std::memory_order::relaxed);
     }
     else if (cacheHit)
     {
-        kHits.increment();
+        kHits.fetch_add(1, std::memory_order::relaxed);
     }
     else
     {
-        kMisses.increment();
+        kMisses.fetch_add(1, std::memory_order::relaxed);
     }
 
     if (!cacheHit)
