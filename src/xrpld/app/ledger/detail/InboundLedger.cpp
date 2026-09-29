@@ -251,6 +251,9 @@ InboundLedger::tryDB(node_store::Database& srcDB)
             failed_ = true;
         };
 
+        // FIXME: should we check/validate the prefix here?
+        auto deserializePrefixedHeader = [](Slice data) { return deserializeHeader(data + 4); };
+
         auto const makeLedger = [&, this](Blob const& data) {
             Rules const rules{app_.config().features};
 
@@ -937,8 +940,8 @@ InboundLedger::takeHeader(std::string_view data)
 
     Serializer s(data.size() + 4);
     s.add32(HashPrefix::LedgerMaster);
-    s.addRaw(data.data(), data.size());
-    f->db().store(NodeObjectType::Ledger, std::move(s.modData()), hash_, seq_);
+    s.addRaw(makeSlice(data));
+    f->db().store(NodeObjectType::Ledger, s.takeData(), hash_, seq_);
 
     if (ledger_->header().txHash.isZero())
         haveTransactions_ = true;

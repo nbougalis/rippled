@@ -14,7 +14,7 @@
 #include <xrpl/protocol/Serializer.h>
 
 #include <gtest/gtest.h>
-#include <helpers/ThrowsOverflow.h>
+#include <helpers/ThrowsRuntimeError.h>
 
 #include <cstddef>
 #include <functional>
@@ -23,8 +23,8 @@
 #include <vector>
 
 using namespace xrpl;
-using xrpl::test::kEncodeTooLarge;
-using xrpl::test::throwsOverflow;
+using xrpl::test::kVLEncodeTooLarge;
+using xrpl::test::throwsRuntimeError;
 
 namespace {
 
@@ -82,12 +82,8 @@ TEST(STValidation, is_valid_absorbs_a_serialization_failure_without_remembering_
 
     // One entry past the largest field length the serializer can write a header
     // for. Every entry is 32 bytes, so round up to a whole entry.
-    std::size_t const numEntries =
-        (static_cast<std::size_t>(Serializer::kMaxValueOfLengthFor3ByteHeader) / UInt256::size()) +
-        1;
-    ASSERT_GT(
-        numEntries * UInt256::size(),
-        static_cast<std::size_t>(Serializer::kMaxValueOfLengthFor3ByteHeader));
+    std::size_t const numEntries = (detail::kVlMaxLength / UInt256::size()) + 1;
+    ASSERT_GT(numEntries * UInt256::size(), detail::kVlMaxLength);
 
     std::vector<UInt256> entries(numEntries, UInt256{1});
     val->setFieldV256(sfAmendments, STVector256{std::move(entries)});
@@ -95,8 +91,8 @@ TEST(STValidation, is_valid_absorbs_a_serialization_failure_without_remembering_
     // Serializing really does fail on the length check, so the test below
     // exercises the catch and not some other path. Only the throw matters
     // here, so the hash is discarded explicitly.
-    ASSERT_TRUE(
-        throwsOverflow([&val] { static_cast<void>(val->getSigningHash()); }, kEncodeTooLarge));
+    ASSERT_TRUE(throwsRuntimeError(
+        [&val] { static_cast<void>(val->getSigningHash()); }, kVLEncodeTooLarge));
 
     EXPECT_FALSE(val->isValid());
 

@@ -78,8 +78,6 @@ namespace {
 bool
 fitsTemplate(Slice const slice, SOTemplate const& format)
 {
-    // A 3-byte VL header gives a length no manifest has room for, so such a field never fits.
-    static_assert(kMaxManifestBytes < Serializer::kMinValueOfLengthFor3ByteHeader);
     XRPL_ASSERT(
         slice.size() <= kMaxManifestBytes, "xrpl::fitsTemplate : no larger than a manifest");
 
@@ -141,20 +139,21 @@ fitsTemplate(Slice const slice, SOTemplate const& format)
                 bytes = 4;
                 break;
             case STI_VL: {
-                // The length, as SerialIter::getVLDataLength reads it.
+                // The length, as SerialIter::getVL reads it. No field of a
+                // manifest needs a 3-byte header.
                 auto const first = read();
-                if (!first || *first > Serializer::kMaxValueOfFirstByteFor2ByteHeader)
+                if (!first || *first >= detail::kVlMinLead3)
                     return false;
-                if (*first <= Serializer::kMaxValueOfFirstByteFor1ByteHeader)
+                if (*first < detail::kVlMinLead2)
                 {
-                    bytes = static_cast<std::size_t>(Serializer::decodeVLLength(std::byte{*first}));
+                    bytes = *first;
                     break;
                 }
                 auto const second = read();
                 if (!second)
                     return false;
-                bytes = static_cast<std::size_t>(
-                    Serializer::decodeVLLength(std::byte{*first}, std::byte{*second}));
+                bytes = detail::kVlMinLength2 + ((std::size_t{*first} - detail::kVlMinLead2) << 8) +
+                    *second;
                 break;
             }
             default:
@@ -357,9 +356,7 @@ ManifestCache::cachedSeq(PublicKey const& pk, std::unique_lock<std::shared_mutex
 bool
 Manifest::verify() const
 {
-    STObject st(sfGeneric);
-    SerialIter sit(serialized.data(), serialized.size());
-    st.set(sit);
+    STObject const st(SerialIter{makeSlice(serialized)}, sfGeneric);
 
     // The manifest must either have a signing key or be revoked.  This check
     // prevents us from accessing an unseated signingKey in the next check.
@@ -377,9 +374,7 @@ Manifest::verify() const
 UInt256
 Manifest::hash() const
 {
-    STObject st(sfGeneric);
-    SerialIter sit(serialized.data(), serialized.size());
-    st.set(sit);
+    STObject const st(SerialIter{makeSlice(serialized)}, sfGeneric);
     return st.getHash(HashPrefix::Manifest);
 }
 
@@ -405,7 +400,7 @@ std::optional<Blob>
 Manifest::getSignature() const
 {
     STObject st(sfGeneric);
-    SerialIter sit(serialized.data(), serialized.size());
+    SerialIter sit(makeSlice(serialized));
     st.set(sit);
     if (!get(st, sfSignature))
         return std::nullopt;
@@ -416,7 +411,7 @@ Blob
 Manifest::getMasterSignature() const
 {
     STObject st(sfGeneric);
-    SerialIter sit(serialized.data(), serialized.size());
+    SerialIter sit(makeSlice(serialized));
     st.set(sit);
     return st.getFieldVL(sfMasterSignature);
 }

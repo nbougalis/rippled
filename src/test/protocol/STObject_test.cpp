@@ -91,7 +91,8 @@ public:
         STObject object1(elements, sfTestObject);
         STObject const object2(object1);
 
-        unexpected(object1.getSerializer() != object2.getSerializer(), "STObject error 1");
+        unexpected(
+            object1.getSerializer().slice() != object2.getSerializer().slice(), "STObject error 1");
 
         unexpected(
             object1.isFieldPresent(sfTestH256) || !object1.isFieldPresent(sfTestVL),
@@ -103,7 +104,7 @@ public:
 
         unexpected(object1.getFieldH256(sfTestH256) != UInt256{}, "STObject error 3");
 
-        if (object1.getSerializer() == object2.getSerializer())
+        if (object1.getSerializer().slice() == object2.getSerializer().slice())
         {
             log << "O1: " << object1.getJson(JsonOptions::Values::None) << '\n'
                 << "O2: " << object2.getJson(JsonOptions::Values::None) << std::endl;
@@ -120,7 +121,8 @@ public:
 
         unexpected(object1.getFlags() != 0, "STObject error 6");
 
-        unexpected(object1.getSerializer() != object2.getSerializer(), "STObject error 7");
+        unexpected(
+            object1.getSerializer().slice() != object2.getSerializer().slice(), "STObject error 7");
 
         STObject copy(object1);
 
@@ -128,11 +130,13 @@ public:
 
         unexpected(copy.isFieldPresent(sfTestH256), "STObject error 9");
 
-        unexpected(object1.getSerializer() != copy.getSerializer(), "STObject error 10");
+        unexpected(
+            object1.getSerializer().slice() != copy.getSerializer().slice(), "STObject error 10");
 
         copy.setFieldU32(sfTestU32, 1);
 
-        unexpected(object1.getSerializer() == copy.getSerializer(), "STObject error 11");
+        unexpected(
+            object1.getSerializer().slice() == copy.getSerializer().slice(), "STObject error 11");
 
         for (int i = 0; i < 1000; i++)
         {
@@ -500,6 +504,33 @@ public:
         {
             BEAST_EXPECT(strcmp(e.what(), "Duplicate field detected") == 0);
         }
+
+        // The end-of-object marker ends an inner object, so an object at
+        // the top level must not contain one...
+        try
+        {
+            std::array<std::uint8_t, 1> const payload{{0xe1}};
+            SerialIter sit{makeSlice(payload)};
+            STObject const obj{sit, sfMetadata};
+            fail("An end-of-object marker was accepted at the top level");
+        }
+        catch (std::exception const& e)
+        {
+            BEAST_EXPECT(strcmp(e.what(), "Illegal end-of-object marker in top-level object") == 0);
+        }
+
+        // ... while an inner object must end with one.
+        try
+        {
+            std::array<std::uint8_t, 1> const payload{{0xe2}};
+            SerialIter sit{makeSlice(payload)};
+            STObject const obj{sit, sfMetadata};
+            fail("An inner object without an end-of-object marker was accepted");
+        }
+        catch (std::exception const& e)
+        {
+            BEAST_EXPECT(strcmp(e.what(), "Missing end-of-object marker") == 0);
+        }
     }
 
     void
@@ -526,7 +557,7 @@ public:
 
         Serializer cs;
         obj.add(cs);
-        Blob const canonical = cs.peekData();
+        Blob const canonical = cs.takeData();
 
         // The same fields emitted in reverse (i.e. non-canonical) order.
         Blob const reordered = test::jtx::reverseFieldOrder(obj);
