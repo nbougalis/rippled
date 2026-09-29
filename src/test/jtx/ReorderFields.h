@@ -47,7 +47,7 @@ reverseFieldOrder(STObject const& obj)
         if (sType == STI_ARRAY || sType == STI_OBJECT)
             s.addFieldID(sType, 1);
     }
-    return s.peekData();
+    return s.takeData();
 }
 
 }  // namespace xrpl::test::jtx

@@ -88,23 +88,23 @@ using STUInt192 = STBitString<192>;
 using STUInt256 = STBitString<256>;
 
 template <int Bits>
-inline STBitString<Bits>::STBitString(SField const& n) : STBase(n)
+STBitString<Bits>::STBitString(SField const& n) : STBase(n)
 {
 }
 
 template <int Bits>
-inline STBitString<Bits>::STBitString(ValueType const& v) : value_(v)
+STBitString<Bits>::STBitString(ValueType const& v) : value_(v)
 {
 }
 
 template <int Bits>
-inline STBitString<Bits>::STBitString(SField const& n, ValueType const& v) : STBase(n), value_(v)
+STBitString<Bits>::STBitString(SField const& n, ValueType const& v) : STBase(n), value_(v)
 {
 }
 
 template <int Bits>
-inline STBitString<Bits>::STBitString(SerialIter& sit, SField const& name)
-    : STBitString(name, sit.getBitString<Bits>())
+STBitString<Bits>::STBitString(SerialIter& sit, SField const& name)
+    : STBitString(name, sit.getBitString<ValueType>())
 {
 }
 
@@ -171,7 +171,7 @@ STBitString<Bits>::add(Serializer& s) const
 {
     XRPL_ASSERT(getFName().isBinary(), "xrpl::STBitString::add : field is binary");
     XRPL_ASSERT(getFName().fieldType == getSType(), "xrpl::STBitString::add : field type match");
-    s.addBitString<Bits>(value_);
+    s.addBitString(value_);
 }
 
 template <int Bits>

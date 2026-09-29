@@ -35,7 +35,7 @@ constexpr std::size_t kTxMinSizeBytes = 32;
  * Largest legal byte size of a transaction.
  *
  * Capped at the largest length the ledger's variable-length encoder can write,
- * Serializer::kMaxValueOfLengthFor3ByteHeader. A static_assert in STTx.cpp pins
+ * detail::kVlMaxLength in Serializer.h. A static_assert in STTx.cpp pins
  * the two together.
  */
 constexpr std::size_t kTxMaxSizeBytes = 918744;

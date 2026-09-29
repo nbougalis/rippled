@@ -13,6 +13,7 @@
 #include <xrpl/protocol/LedgerHeader.h>
 #include <xrpl/protocol/Rules.h>
 #include <xrpl/protocol/Serializer.h>
+#include <xrpl/protocol/digest.h>
 #include <xrpl/shamap/SHAMap.h>
 #include <xrpl/shamap/SHAMapAddNode.h>
 #include <xrpl/shamap/SHAMapInnerNode.h>
@@ -104,7 +105,7 @@ public:
 
         for (auto word = 0uz; word < kWordsPerState; ++word)
             s.add32(randInt<std::uint32_t>(eng));
-        return makeShamapitem(s.getSHA512Half(), s.slice());
+        return makeShamapitem(sha512Half(s), s.slice());
     }
 
     bool
@@ -193,7 +194,7 @@ public:
         {
             Serializer s;
             node->serializeWithPrefix(s);
-            served_.emplace(node->getHash(), s.modData());
+            served_.emplace(node->getHash(), s.takeData());
         }
 
         [[nodiscard]] std::vector<Report> const&
@@ -1206,9 +1207,9 @@ TEST_F(SHAMapSyncTest, add_known_node_reports_duplicate_once_a_map_stops_synchin
     auto const makeOffer = [] {
         Serializer s;
         s.addBitString(UInt256{1});
-        s.add8(0);
+        s.add8(static_cast<unsigned char>(0));
         s.add8(kWireTypeCompressedInner);
-        return SHAMapTreeNode::makeFromWire(makeSlice(s.peekData()));
+        return SHAMapTreeNode::makeFromWire(s.slice());
     };
     ASSERT_TRUE(makeOffer());
 

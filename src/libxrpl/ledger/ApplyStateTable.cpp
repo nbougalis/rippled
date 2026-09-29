@@ -262,12 +262,11 @@ ApplyStateTable::apply(
         meta.addRaw(*sMeta, ter, to.txCount());
 
         // A transaction entry cannot hold metadata longer than
-        // Serializer::kMaxValueOfLengthFor3ByteHeader bytes.
-        if (sMeta->getDataLength() > Serializer::kMaxValueOfLengthFor3ByteHeader)
+        // detail::kVlMaxLength bytes.
+        if (sMeta->size() > kVlMaxLength)
         {
             JLOG(j.debug()) << "Transaction " << tx.getTransactionID()
-                            << " metadata is too large to record: " << sMeta->getDataLength()
-                            << " bytes";
+                            << " metadata is too large to record: " << sMeta->size() << " bytes";
             outcome.metaDataTooLarge = true;
             return outcome;
         }
