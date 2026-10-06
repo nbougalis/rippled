@@ -179,7 +179,7 @@ preflightCheckSigningKeys(
 std::optional<NotTEC>
 preflightCheckSimulateKeys(ApplyFlags flags, STObject const& sigObject, beast::Journal j)
 {
-    if ((flags & TapDryRun) != 0u)  // simulation
+    if ((flags & ApplyFlags::DryRun) != ApplyFlags::None)  // simulation
     {
         std::optional<Slice> const signature = sigObject[~sfTxnSignature];
         if (signature && !signature->empty())
@@ -568,7 +568,8 @@ Transactor::minimumFee(
     Fees const& fees,
     ApplyFlags flags)
 {
-    return scaleFeeLoad(baseFee, registry.getFeeTrack(), fees, (flags & TapUnlimited) != 0u);
+    return scaleFeeLoad(
+        baseFee, registry.getFeeTrack(), fees, (flags & ApplyFlags::Unlimited) != ApplyFlags::None);
 }
 
 TER
@@ -579,7 +580,7 @@ Transactor::checkFee(PreclaimContext const& ctx, XRPAmount baseFee)
 
     auto const feePaid = ctx.tx[sfFee].xrp();
 
-    if ((ctx.flags & TapBatch) != 0u)
+    if ((ctx.flags & ApplyFlags::Batch) != ApplyFlags::None)
     {
         if (feePaid == beast::kZero)
             return tesSUCCESS;
@@ -1041,7 +1042,8 @@ Transactor::checkSign(
         return tesSUCCESS;
     }
 
-    if (((flags & TapDryRun) != 0u) && pkSigner.empty() && !sigObject.isFieldPresent(sfSigners))
+    if (((flags & ApplyFlags::DryRun) != ApplyFlags::None) && pkSigner.empty() &&
+        !sigObject.isFieldPresent(sfSigners))
     {
         // simulate: skip signature validation when neither SigningPubKey nor
         // Signers are provided
@@ -1113,7 +1115,7 @@ Transactor::checkSignerAuthorization(ReadView const& view, STTx const& tx, beast
     if (NotTEC const result = xrpl::invokeCheckPermission(view, tx); !isTesSuccess(result))
         return result;
 
-    return checkSign(view, TapNone, std::nullopt, tx.getInitiator(), tx, j);
+    return checkSign(view, ApplyFlags::None, std::nullopt, tx.getInitiator(), tx, j);
 }
 
 NotTEC
@@ -1223,7 +1225,7 @@ Transactor::checkMultiSign(
         }
 
         XRPL_ASSERT(
-            (flags & TapDryRun) || !spk.empty(),
+            (flags & ApplyFlags::DryRun) != ApplyFlags::None || !spk.empty(),
             "xrpl::Transactor::checkMultiSign : non-empty signer or "
             "simulation");
         AccountID const signingAcctIDFromPubKey =
@@ -1805,9 +1807,9 @@ Transactor::operator()()
         if (ctx_.size() > kOversizeMetaDataCap)
             result = tecOVERSIZE;
 
-        if (isTecClaim(result) && ((view().flags() & TapFailHard) != 0u))
+        if (isTecClaim(result) && ((view().flags() & ApplyFlags::FailHard) != ApplyFlags::None))
         {
-            // If the TapFailHard flag is set, a tec result
+            // If the ApplyFlags::FailHard flag is set, a tec result
             // must not do anything
             ctx_.discard();
             canApplyTmp = false;
@@ -1878,7 +1880,7 @@ Transactor::operator()()
         // written. Replace the result with a tecOVERSIZE fee claim from a
         // plain reset.
         //
-        // TapFailHard is not re-checked here. It is only ever set on the
+        // ApplyFlags::FailHard is not re-checked here. It is only ever set on the
         // open-ledger submission path, and metadata is only built on a
         // closed ledger or in a dry run, so this branch cannot run with it.
         std::tie(result, fee) = resetToFeeClaim(tecOVERSIZE, fee);
@@ -1901,7 +1903,7 @@ Transactor::operator()()
 
     metadata = std::move(outcome.metadata);
 
-    if ((ctx_.flags() & TapDryRun) != 0u)
+    if ((ctx_.flags() & ApplyFlags::DryRun) != ApplyFlags::None)
         return logger(result, false, std::move(metadata));
 
     return logger(result, canApply, std::move(metadata));
