@@ -395,3 +395,4 @@ words:
   - CGNAT
   - ungated
   - xoroshiro
+  - Futex
