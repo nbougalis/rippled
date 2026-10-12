@@ -118,7 +118,7 @@ static constexpr int kMaxPathfindsInProgress = 2;
 /**
  * Maximum number of queued jobs at which legacy path finding is accepted.
  *
- * Counts jobs at JtClient priority or higher. Above this, requests from clients
+ * Counts jobs at JobType::Client priority or higher. Above this, requests from clients
  * without unlimited access fail with RpcTooBusy. This is lower than
  * kMaxJobQueueClients, so path finding is refused before other commands are.
  */
@@ -127,7 +127,7 @@ static constexpr int kMaxPathfindJobCount = 50;
 /**
  * Maximum number of queued jobs at which RPC commands are accepted.
  *
- * Counts jobs at JtClient priority or higher. Above this, commands from clients
+ * Counts jobs at JobType::Client priority or higher. Above this, commands from clients
  * without unlimited access fail with RpcTooBusy.
  */
 static constexpr int kMaxJobQueueClients = 500;

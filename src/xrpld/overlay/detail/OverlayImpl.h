@@ -144,7 +144,7 @@ private:
     std::mutex manifestLock_;
 
     // Inbound manifest intake queue. Manifest messages received from peers
-    // are enqueued here and drained by a single JtManifest job, so manifest
+    // are enqueued here and drained by a single JobType::Manifest job, so manifest
     // processing is serialized and can never fan out across the worker pool
     // (the condition that let a manifest flood starve consensus). The queue
     // is bounded by both a message count (tuning::kMaxManifestQueue) and a
@@ -750,7 +750,7 @@ private:
 
 private:
     // Drains the manifest intake queue serially via onManifests, as a single
-    // JtManifest job that processes a bounded batch per pass and re-arms if work
+    // JobType::Manifest job that processes a bounded batch per pass and re-arms if work
     // remains. See OverlayImpl.cpp for the batch/re-arm mechanism.
     void
     processManifestQueue();
@@ -762,7 +762,7 @@ private:
         std::shared_ptr<protocol::TMManifests> const& m,
         std::shared_ptr<PeerImp> const& from);
 
-    // Posts the single JtManifest drain job, preserving the invariant that
+    // Posts the single JobType::Manifest drain job, preserving the invariant that
     // manifestJobRunning_ is true iff a drain job is pending/running. See
     // OverlayImpl.cpp for the shutdown/addJob-rejection handling.
     void

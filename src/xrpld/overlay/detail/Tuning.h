@@ -321,7 +321,7 @@ static constexpr auto kBandMediumMax = kBandSmallMax * SHAMapInnerNode::kBranchF
 
 /**
  * Maximum number of inbound manifest messages held in the OverlayImpl
- * intake queue. The queue is drained by a single JtManifest job so
+ * intake queue. The queue is drained by a single JobType::Manifest job so
  * manifest processing can never fan out across the worker pool. This is a
  * secondary count guard; the memory bound that matters in practice is the
  * byte budget kMaxManifestQueueBytes. 10000 leaves ample headroom for a
@@ -370,9 +370,9 @@ static constexpr std::size_t kMaxManifestQueuedPerPeer = 100;
 static constexpr std::size_t kManifestOverflowLogInterval = 1000;
 
 /**
- * Maximum number of messages a single JtManifest drain job processes before
+ * Maximum number of messages a single JobType::Manifest drain job processes before
  * yielding its worker thread back to the pool. If the queue still holds work,
- * the job re-arms a follow-up JtManifest job rather than draining in one
+ * the job re-arms a follow-up JobType::Manifest job rather than draining in one
  * unbounded pass. This bounds how many messages one worker handles per pass
  * under a sustained flood, letting other jobs interleave; kManifestDrainMaxElapsed
  * bounds the wall-clock of the same pass. Normal operation (queue far below
@@ -381,10 +381,10 @@ static constexpr std::size_t kManifestOverflowLogInterval = 1000;
 static constexpr std::size_t kManifestDrainBatch = 1024;
 
 /**
- * Wall-clock ceiling on a single JtManifest drain pass, checked at the batch
+ * Wall-clock ceiling on a single JobType::Manifest drain pass, checked at the batch
  * boundary alongside kManifestDrainBatch; whichever is reached first ends the
  * pass. Bounds a pass's run time so a sustained flood stays well under the
- * JtManifest LoadMonitor average target and cannot by itself raise the node's
+ * JobType::Manifest LoadMonitor average target and cannot by itself raise the node's
  * advertised fee via JobQueue::isOverloaded(); genuine pool contention still
  * surfaces through the re-armed follow-up job's queue-wait.
  */

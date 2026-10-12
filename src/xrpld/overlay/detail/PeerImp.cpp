@@ -1547,7 +1547,7 @@ PeerImp::onMessageBegin(
     bool isCompressed)
 {
     auto const name = protocolMessageName(type);
-    loadEvent_ = app_.getJobQueue().makeLoadEvent(JtPeer, name);
+    loadEvent_ = app_.getJobQueue().createLoadEvent(JobType::Peer, name);
     fee_ = {.fee = resource::kFeeTrivialPeer, .context = name};
     inboundMessageBytes_ = uncompressedSize + compression::kHeaderBytes;
 
@@ -1603,7 +1603,7 @@ PeerImp::onMessage(std::shared_ptr<protocol::TMManifests> const& m)
         fee_.update(resource::kFeeModerateBurdenPeer, "oversize");
 
     // Enqueue onto the overlay's bounded intake queue instead of adding a job
-    // per message. A single JtManifest job drains the queue serially, so a
+    // per message. A single JobType::Manifest job drains the queue serially, so a
     // flood cannot fan out across the worker pool or grow memory without
     // bound. OverlayImpl::onManifests still bounds the untrusted work and
     // charges the fee if the untrusted count exceeds the per-message cap;
@@ -1899,7 +1899,8 @@ PeerImp::handleTransaction(
         {
             JLOG(pJournal_.trace()) << "No new transactions until synchronized";
         }
-        else if (app_.getJobQueue().getJobCount(JtTransaction) > app_.config().maxTransactions)
+        else if (
+            app_.getJobQueue().getJobCount(JobType::Transaction) > app_.config().maxTransactions)
         {
             overlay_.incJqTransOverflow();
             JLOG(pJournal_.info()) << "Transaction queue is full";
@@ -1907,7 +1908,7 @@ PeerImp::handleTransaction(
         else
         {
             app_.getJobQueue().addJob(
-                JtTransaction,
+                JobType::Transaction,
                 "RcvCheckTx",
                 [weak = std::weak_ptr<PeerImp>(shared_from_this()),
                  flags,
@@ -2071,7 +2072,7 @@ PeerImp::onMessage(std::shared_ptr<protocol::TMGetLedger> const& m)
 
     // Queue a job to process the request.
     std::weak_ptr<PeerImp> const weak = shared_from_this();
-    app_.getJobQueue().addJob(JtLedgerReq, "RcvGetLedger", [weak, m, itype] {
+    app_.getJobQueue().addJob(JobType::LedgerReq, "RcvGetLedger", [weak, m, itype] {
         auto const peer = weak.lock();
         if (!peer)
             return;
@@ -2160,7 +2161,7 @@ PeerImp::onMessage(std::shared_ptr<protocol::TMProofPathRequest> const& m)
     }
 
     std::weak_ptr<PeerImp> const weak = shared_from_this();
-    app_.getJobQueue().addJob(JtReplayReq, "RcvProofPReq", [weak, m] {
+    app_.getJobQueue().addJob(JobType::ReplayReq, "RcvProofPReq", [weak, m] {
         if (auto const peer = weak.lock())
         {
             // Checked again here, since the queue may have filled while this job waited.
@@ -2230,7 +2231,7 @@ PeerImp::onMessage(std::shared_ptr<protocol::TMReplayDeltaRequest> const& m)
     }
 
     std::weak_ptr<PeerImp> const weak = shared_from_this();
-    app_.getJobQueue().addJob(JtReplayReq, "RcvReplDReq", [weak, m] {
+    app_.getJobQueue().addJob(JobType::ReplayReq, "RcvReplDReq", [weak, m] {
         if (auto const peer = weak.lock())
         {
             // Checked again here, since the queue may have filled while this job waited.
@@ -2552,7 +2553,7 @@ PeerImp::onMessage(std::shared_ptr<protocol::TMLedgerData> const& m)
 
         addCountedJob(
             &PeerImp::txSetDataJobs_,
-            JtTxnData,
+            JobType::TxnData,
             "RcvPeerData",
             [ledgerHash, m, requested](auto const& that) {
                 that->app_.getInboundTransactions().gotData(ledgerHash, that, m, requested);
@@ -2669,7 +2670,9 @@ PeerImp::onMessage(std::shared_ptr<protocol::TMProposeSet> const& m)
 
     std::weak_ptr<PeerImp> const weak = shared_from_this();
     app_.getJobQueue().addJob(
-        isTrusted ? JtProposalT : JtProposalUt, "checkPropose", [weak, isTrusted, m, proposal] {
+        isTrusted ? JobType::TrustedProposal : JobType::UntrustedProposal,
+        "checkPropose",
+        [weak, isTrusted, m, proposal] {
             if (auto const peer = weak.lock())
                 peer->checkPropose(isTrusted, m, proposal);
         });
@@ -3296,7 +3299,9 @@ PeerImp::queueValidation(
 
         std::weak_ptr<PeerImp> const weak = shared_from_this();
         app_.getJobQueue().addJob(
-            isTrusted ? JtValidationT : JtValidationUt, name, [weak, val, packet, key] {
+            isTrusted ? JobType::TrustedValidation : JobType::UntrustedValidation,
+            name,
+            [weak, val, packet, key] {
                 if (auto const peer = weak.lock())
                     peer->checkValidation(val, key, packet);
             });
@@ -3343,10 +3348,11 @@ PeerImp::onMessage(std::shared_ptr<protocol::TMGetObjectByHash> const& m)
             }
 
             std::weak_ptr<PeerImp> const weak = shared_from_this();
-            bool const queued = app_.getJobQueue().addJob(JtRequestedTxn, "DoTxs", [weak, m] {
-                if (auto const peer = weak.lock())
-                    peer->doTransactions(m);
-            });
+            bool const queued =
+                app_.getJobQueue().addJob(JobType::RequestedTxn, "DoTxs", [weak, m] {
+                    if (auto const peer = weak.lock())
+                        peer->doTransactions(m);
+                });
             if (!queued)
             {
                 JLOG(pJournal_.warn()) << "DoTxs: job queue refused request from peer " << id_;
@@ -3370,23 +3376,24 @@ PeerImp::onMessage(std::shared_ptr<protocol::TMGetObjectByHash> const& m)
         // I/O strand and onto the bounded job queue, mirroring the pattern
         // used by processLedgerRequest.
         std::weak_ptr<PeerImp> const weak = shared_from_this();
-        bool const queued = app_.getJobQueue().addJob(JtLedgerReq, "RcvGetObjByHash", [weak, m] {
-            auto const peer = weak.lock();
-            if (!peer)
-                return;
-            try
-            {
-                peer->processGetObjectByHash(m);
-            }
-            catch (std::exception const& e)
-            {
-                // Surface backend failures (NodeStore I/O, allocation)
-                // back through the resource model so a misbehaving peer
-                // is still accountable rather than silently dropped.
-                JLOG(peer->pJournal_.warn()) << "GetObj: handler threw: " << e.what();
-                peer->charge(resource::kFeeRequestNoReply, "get object handler exception");
-            }
-        });
+        bool const queued =
+            app_.getJobQueue().addJob(JobType::LedgerReq, "RcvGetObjByHash", [weak, m] {
+                auto const peer = weak.lock();
+                if (!peer)
+                    return;
+                try
+                {
+                    peer->processGetObjectByHash(m);
+                }
+                catch (std::exception const& e)
+                {
+                    // Surface backend failures (NodeStore I/O, allocation)
+                    // back through the resource model so a misbehaving peer
+                    // is still accountable rather than silently dropped.
+                    JLOG(peer->pJournal_.warn()) << "GetObj: handler threw: " << e.what();
+                    peer->charge(resource::kFeeRequestNoReply, "get object handler exception");
+                }
+            });
         if (!queued)
         {
             // The JobQueue is no longer accepting new work (typically
@@ -3766,7 +3773,7 @@ PeerImp::onMessage(std::shared_ptr<protocol::TMHaveTransactions> const& m)
     }
 
     std::weak_ptr<PeerImp> const weak = shared_from_this();
-    app_.getJobQueue().addJob(JtMissingTxn, "HandleHaveTxs", [weak, m] {
+    app_.getJobQueue().addJob(JobType::MissingTxn, "HandleHaveTxs", [weak, m] {
         if (auto const peer = weak.lock())
             peer->handleHaveTransactions(m);
     });
@@ -3924,7 +3931,7 @@ PeerImp::doFetchPack(std::shared_ptr<protocol::TMGetObjectByHash> const& packet)
     // have some queued.
     if (app_.getFeeTrack().isLoadedLocal() ||
         (app_.getLedgerMaster().getValidatedLedgerAge() > 40s) ||
-        (app_.getJobQueue().getJobCount(JtPack) > 10))
+        (app_.getJobQueue().getJobCount(JobType::Pack) > 10))
     {
         JLOG(pJournal_.info()) << "Too busy to make fetch pack";
         return;
@@ -3945,7 +3952,7 @@ PeerImp::doFetchPack(std::shared_ptr<protocol::TMGetObjectByHash> const& packet)
     std::weak_ptr<PeerImp> const weak = shared_from_this();
     auto const elapsed = UptimeClock::now();
     auto const pap = &app_;
-    app_.getJobQueue().addJob(JtPack, "MakeFetchPack", [pap, weak, packet, hash, elapsed] {
+    app_.getJobQueue().addJob(JobType::Pack, "MakeFetchPack", [pap, weak, packet, hash, elapsed] {
         // Checked again here, since the queue may have filled while this job waited.
         auto const peer = weak.lock();
         if (!peer)
