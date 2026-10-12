@@ -189,7 +189,7 @@ public:
             if (ledger->gotData(std::weak_ptr<Peer>(peer), packet, requested))
             {
                 app_.getJobQueue().addJob(
-                    JtLedgerData, "ProcessLData", [ledger] { ledger->runData(); });
+                    JobType::LedgerData, "ProcessLData", [ledger] { ledger->runData(); });
             }
 
             return true;

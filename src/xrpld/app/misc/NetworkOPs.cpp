@@ -42,6 +42,7 @@
 #include <xrpl/basics/chrono.h>
 #include <xrpl/basics/contract.h>
 #include <xrpl/basics/mulDiv.h>
+#include <xrpl/basics/random.h>
 #include <xrpl/basics/safe_cast.h>
 #include <xrpl/basics/scope.h>
 #include <xrpl/basics/strHex.h>
@@ -52,7 +53,6 @@
 #include <xrpl/beast/net/IPEndpoint.h>
 #include <xrpl/beast/utility/Zero.h>
 #include <xrpl/beast/utility/instrumentation.h>
-#include <xrpl/basics/random.h>
 #include <xrpl/config/Constants.h>
 #include <xrpl/consensus/ConsensusParms.h>
 #include <xrpl/consensus/ConsensusTypes.h>
@@ -768,8 +768,10 @@ public:
             }
         }
         // Make sure that any waitHandlers pending in our timers are done.
-        using namespace std::chrono_literals;
-        waitHandlerCounter_.join("NetworkOPs", 1s, journal_);
+        if (auto const elapsed = waitHandlerCounter_.join(); elapsed >= std::chrono::seconds(1))
+        {
+            JLOG(journal_.error()) << "NetworkOPs took " << elapsed.count() << "ms to join()";
+        }
     }
 
     void
@@ -1295,7 +1297,10 @@ NetworkOPsImp::setHeartbeatTimer()
     setTimer(
         heartbeatTimer_,
         consensus_.parms().ledgerGRANULARITY,
-        [this] { jobQueue_.addJob(JtNetopTimer, "NetHeart", [this] { processHeartbeatTimer(); }); },
+        [this] {
+            jobQueue_.addJob(
+                JobType::NetopTimer, "NetHeart", [this]() { processHeartbeatTimer(); });
+        },
         [this] { setHeartbeatTimer(); });
 }
 
@@ -1308,7 +1313,8 @@ NetworkOPsImp::setClusterTimer()
         clusterTimer_,
         10s,
         [this] {
-            jobQueue_.addJob(JtNetopCluster, "NetCluster", [this] { processClusterTimer(); });
+            jobQueue_.addJob(
+                JobType::NetopCluster, "NetCluster", [this]() { processClusterTimer(); });
         },
         [this] { setClusterTimer(); });
 }
@@ -1525,7 +1531,7 @@ NetworkOPsImp::submitTransaction(std::shared_ptr<STTx const> const& iTrans)
 
     auto const tx = std::make_shared<Transaction>(trans, reason, registry_.get().getApp());
 
-    jobQueue_.addJob(JtTransaction, "SubmitTxn", [this, tx] {
+    jobQueue_.addJob(JobType::Transaction, "SubmitTxn", [this, tx] {
         auto t = tx;
         processTransaction(t, false, false, FailHard::No);
     });
@@ -1604,7 +1610,7 @@ NetworkOPsImp::processTransaction(
     bool bLocal,
     FailHard failType)
 {
-    auto const ev = jobQueue_.makeLoadEvent(JtTxnProc, "ProcessTXN");
+    auto const ev = jobQueue_.createLoadEvent(JobType::TxnProc, "ProcessTXN");
 
     // preProcessTransaction can change our pointer
     if (!preProcessTransaction(transaction))
@@ -1635,7 +1641,7 @@ NetworkOPsImp::doTransactionAsync(
     transaction->setApplying();
 
     if ((dispatchState_ == DispatchState::None) &&
-        jobQueue_.addJob(JtBatch, "TxBatchAsync", [this] { transactionBatch(); }))
+        jobQueue_.addJob(JobType::Batch, "TxBatchAsync", [this] { transactionBatch(); }))
     {
         dispatchState_ = DispatchState::Scheduled;
     }
@@ -1678,7 +1684,7 @@ NetworkOPsImp::doTransactionSyncBatch(
 
             // More transactions need to be applied, but by another job.
             if ((!transactions_.empty()) &&
-                jobQueue_.addJob(JtBatch, "TxBatchSync", [this] { transactionBatch(); }))
+                jobQueue_.addJob(JobType::Batch, "TxBatchSync", [this] { transactionBatch(); }))
             {
                 dispatchState_ = DispatchState::Scheduled;
             }
@@ -1689,7 +1695,7 @@ NetworkOPsImp::doTransactionSyncBatch(
 void
 NetworkOPsImp::processTransactionSet(CanonicalTXSet const& set)
 {
-    auto const ev = jobQueue_.makeLoadEvent(JtTxnProc, "ProcessTXNSet");
+    auto const ev = jobQueue_.createLoadEvent(JobType::TxnProc, "ProcessTXNSet");
     std::vector<std::shared_ptr<Transaction>> candidates;
     candidates.reserve(set.size());
     for (auto const& [_, tx] : set)
@@ -3692,14 +3698,14 @@ NetworkOPsImp::reportFeeChange()
     // only schedule the job if something has changed
     if (changed)
     {
-        jobQueue_.addJob(JtClientFeeChange, "PubFee", [this] { pubServer(); });
+        jobQueue_.addJob(JobType::ClientFeeChange, "PubFee", [this] { pubServer(); });
     }
 }
 
 void
 NetworkOPsImp::reportConsensusStateChange(ConsensusPhase phase)
 {
-    jobQueue_.addJob(JtClientConsensus, "PubCons", [this, phase] { pubConsensus(phase); });
+    jobQueue_.addJob(JobType::ClientConsensus, "PubCons", [this, phase] { pubConsensus(phase); });
 }
 
 inline void
@@ -4397,7 +4403,7 @@ NetworkOPsImp::scheduleAccountCleanup(
     // destroyed wholesale and no publish path can run, so dropping the cleanup
     // is harmless; no inline fallback is needed.
     jobQueue_.addJob(
-        JtClientAcctHist,
+        JobType::ClientAcctHist,
         "SubCleanup",
         [this,
          seq,
@@ -4767,7 +4773,7 @@ NetworkOPsImp::addAccountHistoryJob(SubAccountHistoryInfoWeak subInfo)
 
     // If the job throws, unsubscribe and report the failure.
     jobQueue_.addJob(
-        JtClientAcctHist,
+        JobType::ClientAcctHist,
         "HistTxStream",
         [this, subInfo, histTxStream = std::move(histTxStream)] noexcept {
             auto const reportFailure = [this, &subInfo](char const* what) {

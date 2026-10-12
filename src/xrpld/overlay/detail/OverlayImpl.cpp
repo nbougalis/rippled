@@ -763,7 +763,8 @@ OverlayImpl::armManifestDrainJob()
     // addJob fails only once the JobQueue has
     // stopped; clear the gate anyway so no
     // failure mode can wedge intake.
-    if (!app_.getJobQueue().addJob(JtManifest, "RcvManifests", [this] { processManifestQueue(); }))
+    if (!app_.getJobQueue().addJob(
+            JobType::Manifest, "RcvManifests", [this] { processManifestQueue(); }))
     {
         JLOG(journal_.debug()) << "Manifests: drain job rejected";
         std::scoped_lock const lock(manifestQueueMutex_);
@@ -822,9 +823,9 @@ OverlayImpl::processManifestQueue()
         // is reached first: kManifestDrainBatch messages, or
         // kManifestDrainMaxElapsed of wall-clock. Bounding wall-clock too means
         // a burst of slow-to-verify manifests can't hold the worker long enough
-        // to overshoot the JtManifest load target even while under the count
+        // to overshoot the JobType::Manifest load target even while under the count
         // cap. If work remains, keep the gate set and re-arm a follow-up
-        // JtManifest job below; otherwise reset the gate. Under normal load the
+        // JobType::Manifest job below; otherwise reset the gate. Under normal load the
         // queue empties before either bound, so the whole queue is drained in
         // one pass with no re-arm.
         if (processedThisBatch == tuning::kManifestDrainBatch ||
@@ -920,7 +921,7 @@ OverlayImpl::processManifestQueue()
         manifestDeadPeerDrops_ += deadPeerDrops;
     }
 
-    // One line per drain pass: how much this single JtManifest job chewed
+    // One line per drain pass: how much this single JobType::Manifest job chewed
     // through, how many messages were dropped because their peer had gone, and
     // how deep the intake queue backed up while it ran.
     if (itemsDrained != 0 || deadPeerDrops != 0)

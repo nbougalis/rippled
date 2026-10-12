@@ -1549,8 +1549,7 @@ Consensus<Adaptor>::updateOurPositions(std::unique_ptr<std::stringstream> const&
         auto it = currPeerPositions_.begin();
         while (it != currPeerPositions_.end())
         {
-            ProposalT const& peerProp = it->second.proposal();
-            if (peerProp.isStale(peerCutoff))
+            if (auto const& peerProp = it->second.proposal(); peerProp.isStale(peerCutoff))
             {
                 // peer's proposal is stale, so remove it
                 NodeIDT const& peerID = peerProp.nodeID();
@@ -1704,8 +1703,7 @@ Consensus<Adaptor>::updateOurPositions(std::unique_ptr<std::stringstream> const&
 
             for (auto const& [nodeId, peerPos] : currPeerPositions_)
             {
-                ProposalT const& p = peerPos.proposal();
-                if (p.position() == newID)
+                if (peerPos.proposal().position() == newID)
                     updateDisputes(nodeId, result_->txns);
             }
         }
@@ -1733,7 +1731,7 @@ Consensus<Adaptor>::haveConsensus(std::unique_ptr<std::stringstream> const& clog
     // Count number of agreements/disagreements with our position
     for (auto const& [nodeId, peerPos] : currPeerPositions_)
     {
-        ProposalT const& peerProp = peerPos.proposal();
+        auto const& peerProp = peerPos.proposal();
         if (peerProp.position() == ourPosition)
         {
             ++agree;
@@ -1900,8 +1898,7 @@ Consensus<Adaptor>::createDisputes(TxSetT const& o, std::unique_ptr<std::strings
         // Update all of the available peer's votes on the disputed transaction
         for (auto const& [nodeId, peerPos] : currPeerPositions_)
         {
-            ProposalT const& peerProp = peerPos.proposal();
-            auto const cit = acquired_.find(peerProp.position());
+            auto const cit = acquired_.find(peerPos.proposal().position());
             if (cit != acquired_.end() && dtx.setVote(nodeId, cit->second.exists(txID)))
                 peerUnchangedCounter_ = 0;
         }

@@ -189,7 +189,9 @@ LoadManager::run()
             // block this thread or its stall checks. NetworkOPs outlives every
             // job. The queue refuses jobs only once it starts to stop.
             app_.getJobQueue().addJob(
-                JtClientFeeChange, "ReportFee", [&ops = app_.getOPs()] { ops.reportFeeChange(); });
+                JobType::ClientFeeChange, "ReportFee", [&ops = app_.getOPs()] {
+                    ops.reportFeeChange();
+                });
         }
     }
 }

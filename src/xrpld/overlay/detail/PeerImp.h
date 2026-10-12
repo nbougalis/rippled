@@ -256,7 +256,7 @@ private:
     std::atomic<std::size_t> sendQueueBytes_;
     bool gracefulClose_ = false;
     int largeSendq_ = 0;
-    std::unique_ptr<LoadEvent> loadEvent_;
+    std::optional<LoadEvent> loadEvent_;
     // The highest sequence of each PublisherList that has
     // been sent to or received from this peer.
     HashMap<PublicKey, std::size_t> publisherListSequences_;
@@ -1177,7 +1177,7 @@ protected:
      * Process a generic-query TMGetObjectByHash message.
      *
      * Dispatched from `onMessage(TMGetObjectByHash)` to the JobQueue
-     * (`JtLedgerReq`) so synchronous NodeStore lookups do not block the
+     * (`JobType::LedgerReq`) so synchronous NodeStore lookups do not block the
      * peer's I/O strand. Does nothing while the send queue is busy. Caps
      * iteration at `tuning::kHardMaxReplyNodes` regardless of hit/miss
      * outcome, serves a repeated hash once, and stops taking objects once the
@@ -1195,7 +1195,7 @@ protected:
      * sent in response to TMHaveTransactions.
      *
      * Dispatched from `onMessage(TMGetObjectByHash)` to the JobQueue
-     * (`JtRequestedTxn`).
+     * (`JobType::RequestedTxn`).
      *
      * Serves a repeated hash once and charges for repeats once per message,
      * stops taking transactions once the reply reaches
