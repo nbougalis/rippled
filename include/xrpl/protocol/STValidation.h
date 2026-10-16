@@ -22,6 +22,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -211,10 +212,10 @@ private:
     static STObject
     deserializeInCanonicalOrder(SerialIter& sit);
 
-    STBase*
-    copy(std::size_t n, void* buf) const override;
-    STBase*
-    move(std::size_t n, void* buf) override;
+    [[nodiscard]] std::size_t
+    copy(std::span<std::byte> buf) const override;
+    [[nodiscard]] std::size_t
+    move(std::span<std::byte> buf) override;
 
     friend class detail::STVar;
 };

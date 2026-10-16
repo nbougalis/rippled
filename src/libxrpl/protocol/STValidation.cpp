@@ -17,20 +17,21 @@
 
 #include <cstddef>
 #include <exception>
+#include <span>
 #include <utility>
 
 namespace xrpl {
 
-STBase*
-STValidation::copy(std::size_t n, void* buf) const
+std::size_t
+STValidation::copy(std::span<std::byte> buf) const
 {
-    return emplace(n, buf, *this);
+    return emplace(buf, *this);
 }
 
-STBase*
-STValidation::move(std::size_t n, void* buf)
+std::size_t
+STValidation::move(std::span<std::byte> buf)
 {
-    return emplace(n, buf, std::move(*this));
+    return emplace(buf, std::move(*this));
 }
 
 STObject

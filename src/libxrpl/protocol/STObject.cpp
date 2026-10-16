@@ -37,6 +37,7 @@
 #include <format>
 #include <memory>
 #include <optional>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -146,16 +147,16 @@ STObject::makeInnerObject(SField const& name)
     return obj;
 }
 
-STBase*
-STObject::copy(std::size_t n, void* buf) const
+std::size_t
+STObject::copy(std::span<std::byte> buf) const
 {
-    return emplace(n, buf, *this);
+    return emplace(buf, *this);
 }
 
-STBase*
-STObject::move(std::size_t n, void* buf)
+std::size_t
+STObject::move(std::span<std::byte> buf)
 {
-    return emplace(n, buf, std::move(*this));
+    return emplace(buf, std::move(*this));
 }
 
 bool
@@ -194,11 +195,11 @@ STObject::set(SOTemplate const& type)
     {
         if (elem.style() != SoeRequired)
         {
-            v_.emplace_back(detail::gNonPresentObject, elem.sField());
+            v_.emplace_back(detail::kNonPresentObject, elem.sField());
         }
         else
         {
-            v_.emplace_back(detail::gDefaultObject, elem.sField());
+            v_.emplace_back(detail::kDefaultObject, elem.sField());
         }
     }
 }
@@ -235,7 +236,7 @@ STObject::applyTemplate(SOTemplate const& type)
             {
                 throwFieldErr(e.sField().fieldName, "is required but missing.");
             }
-            v.emplace_back(detail::gNonPresentObject, e.sField());
+            v.emplace_back(detail::kNonPresentObject, e.sField());
         }
     }
     for (auto const& e : v_)
@@ -442,7 +443,7 @@ STObject::getPField(SField const& field, bool createOkay)
     if (index == -1)
     {
         if (createOkay && isFree())
-            return getPIndex(emplaceBack(detail::gDefaultObject, field));
+            return getPIndex(emplaceBack(detail::kDefaultObject, field));
 
         return nullptr;
     }
@@ -522,7 +523,7 @@ STObject::makeFieldPresent(SField const& field)
         if (!isFree())
             throwFieldNotFound(field);
 
-        return getPIndex(emplaceBack(detail::gNonPresentObject, field));
+        return getPIndex(emplaceBack(detail::kNonPresentObject, field));
     }
 
     STBase* f = getPIndex(index);  // NOLINT(misc-const-correctness)
@@ -530,7 +531,7 @@ STObject::makeFieldPresent(SField const& field)
     if (f->getSType() != STI_NOTPRESENT)
         return f;
 
-    v_[index] = detail::STVar(detail::gDefaultObject, f->getFName());
+    v_[index] = detail::STVar(detail::kDefaultObject, f->getFName());
     return getPIndex(index);
 }
 
@@ -543,7 +544,7 @@ STObject::makeFieldAbsent(SField const& field)
         throwFieldNotFound(field);
 
     if (STBase const& f = peekAtIndex(index); f.getSType() != STI_NOTPRESENT)
-        v_[index] = detail::STVar(detail::gNonPresentObject, f.getFName());
+        v_[index] = detail::STVar(detail::kNonPresentObject, f.getFName());
 }
 
 bool

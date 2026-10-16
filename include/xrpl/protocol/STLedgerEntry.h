@@ -12,6 +12,7 @@
 
 #include <cstddef>
 #include <memory>
+#include <span>
 #include <string>
 
 namespace xrpl {
@@ -84,10 +85,10 @@ private:
     friend test::InvariantsMisc_test;  // this test wants access to the
                                        // private type_
 
-    STBase*
-    copy(std::size_t n, void* buf) const override;
-    STBase*
-    move(std::size_t n, void* buf) override;
+    [[nodiscard]] std::size_t
+    copy(std::span<std::byte> buf) const override;
+    [[nodiscard]] std::size_t
+    move(std::span<std::byte> buf) override;
 
     friend class detail::STVar;
 };

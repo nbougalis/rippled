@@ -22,6 +22,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <format>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -87,16 +88,16 @@ STLedgerEntry::getFullText() const
     return ret;
 }
 
-STBase*
-STLedgerEntry::copy(std::size_t n, void* buf) const
+std::size_t
+STLedgerEntry::copy(std::span<std::byte> buf) const
 {
-    return emplace(n, buf, *this);
+    return emplace(buf, *this);
 }
 
-STBase*
-STLedgerEntry::move(std::size_t n, void* buf)
+std::size_t
+STLedgerEntry::move(std::span<std::byte> buf)
 {
-    return emplace(n, buf, std::move(*this));
+    return emplace(buf, std::move(*this));
 }
 
 std::string

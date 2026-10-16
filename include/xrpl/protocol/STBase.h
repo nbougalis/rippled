@@ -11,6 +11,7 @@
 #include <cstddef>
 #include <format>
 #include <ostream>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <type_traits>
@@ -285,30 +286,63 @@ public:
     }
 
 protected:
+    /**
+     * Copy or move `val` into `buf`, if it fits there.
+     *
+     * The object constructed has the type of `val`. Storage is never
+     * allocated here: detail::STVar, the only caller of copy() and
+     * move(), provides it and is the one to free it.
+     *
+     * @param buf Storage that is aligned for an STBase.
+     * @param val The object to copy or to move from.
+     * @return The size of an object of the type of `val`. If that is no
+     *         more than the size of `buf`, the object was constructed at
+     *         the start of `buf`. Otherwise nothing was done, and `val`
+     *         is as it was: the caller is expected to call again, with
+     *         storage of at least the size returned.
+     */
     template <class T>
         requires std::derived_from<std::decay_t<T>, STBase>
-    [[nodiscard]] static STBase*
-    emplace(std::size_t n, void* buf, T&& val)
+    [[nodiscard]] static std::size_t
+    emplace(std::span<std::byte> buf, T&& val)
     {
         using U = std::decay_t<T>;
 
-        if (sizeof(U) > n)
-            return new U(std::forward<T>(val));
+        // The caller cannot tell what alignment U needs, and aligns the
+        // storage for an STBase.
+        static_assert(alignof(U) <= alignof(STBase), "Misaligned STBase-derived type");
 
-        return new (buf) U(std::forward<T>(val));
+        if (sizeof(U) <= buf.size())
+        {
+            [[maybe_unused]] U const* const obj = new (buf.data()) U(std::forward<T>(val));
+
+            // The caller knows the object only as the STBase at the start
+            // of the storage.
+            XRPL_ASSERT(
+                static_cast<void const*>(static_cast<STBase const*>(obj)) == buf.data(),
+                "xrpl::STBase::emplace : STBase subobject comes first");
+        }
+
+        return sizeof(U);
     }
 
 private:
-    virtual STBase*
-    copy(std::size_t n, void* buf) const
+    /**
+     * Copy this object into `buf`, if it fits there: see emplace().
+     */
+    [[nodiscard]] virtual std::size_t
+    copy(std::span<std::byte> buf) const
     {
-        return emplace(n, buf, *this);
+        return emplace(buf, *this);
     }
 
-    virtual STBase*
-    move(std::size_t n, void* buf)
+    /**
+     * Move this object into `buf`, if it fits there: see emplace().
+     */
+    [[nodiscard]] virtual std::size_t
+    move(std::span<std::byte> buf)
     {
-        return emplace(n, buf, std::move(*this));
+        return emplace(buf, std::move(*this));
     }
 
     friend class detail::STVar;
@@ -444,16 +478,16 @@ private:
     // classes which derive from STTypedBase. The magic sauce is the
     // static_cast to Derived, so that `emplace` can deduce the type
     // of the object correctly.
-    STBase*
-    copy(std::size_t n, void* buf) const final
+    [[nodiscard]] std::size_t
+    copy(std::span<std::byte> buf) const final
     {
-        return emplace(n, buf, static_cast<Derived const&>(*this));
+        return emplace(buf, static_cast<Derived const&>(*this));
     }
 
-    STBase*
-    move(std::size_t n, void* buf) final
+    [[nodiscard]] std::size_t
+    move(std::span<std::byte> buf) final
     {
-        return emplace(n, buf, static_cast<Derived&&>(*this));
+        return emplace(buf, static_cast<Derived&&>(*this));
     }
 };
 
