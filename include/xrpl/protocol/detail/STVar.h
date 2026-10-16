@@ -1,5 +1,6 @@
 #pragma once
 
+#include <xrpl/basics/CountedObject.h>
 #include <xrpl/protocol/SField.h>
 #include <xrpl/protocol/STBase.h>
 #include <xrpl/protocol/Serializer.h>
@@ -32,7 +33,7 @@ concept ValidConstructSTArgs =
 
 // "variant" that can hold any type of serialized object
 // and includes a small-object allocation optimization.
-class STVar
+class STVar : public CountedObject<STVar>
 {
 public:
     // The largest "small object" we can accommodate

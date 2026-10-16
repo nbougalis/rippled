@@ -35,7 +35,7 @@ STVar::~STVar()
     destroy();
 }
 
-STVar::STVar(STVar const& other)
+STVar::STVar(STVar const& other) : CountedObject(other)
 {
     if (other.p_ != nullptr)
         p_ = other.p_->copy(kMaxSize, &d_);
