@@ -25,6 +25,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -216,10 +217,10 @@ private:
     void
     buildBatchTxns();
 
-    STBase*
-    copy(std::size_t n, void* buf) const override;
-    STBase*
-    move(std::size_t n, void* buf) override;
+    [[nodiscard]] std::size_t
+    copy(std::span<std::byte> buf) const override;
+    [[nodiscard]] std::size_t
+    move(std::span<std::byte> buf) override;
 
     friend class detail::STVar;
     std::optional<std::vector<std::shared_ptr<STTx const>>> batchTxns_;

@@ -44,6 +44,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -116,16 +117,16 @@ STTx::STTx(TxType type, std::function<void(STObject&)> assembler) : STObject(sfT
     buildBatchTxns();
 }
 
-STBase*
-STTx::copy(std::size_t n, void* buf) const
+std::size_t
+STTx::copy(std::span<std::byte> buf) const
 {
-    return emplace(n, buf, *this);
+    return emplace(buf, *this);
 }
 
-STBase*
-STTx::move(std::size_t n, void* buf)
+std::size_t
+STTx::move(std::span<std::byte> buf)
 {
-    return emplace(n, buf, std::move(*this));
+    return emplace(buf, std::move(*this));
 }
 
 // STObject functions.
