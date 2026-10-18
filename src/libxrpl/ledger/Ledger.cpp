@@ -610,10 +610,6 @@ Ledger::setup()
     {
         ret = false;
     }
-    catch (std::exception const&)
-    {
-        rethrow();
-    }
 
     try
     {
@@ -686,10 +682,6 @@ Ledger::setup()
     catch (SHAMapMissingNode const&)
     {
         ret = false;
-    }
-    catch (std::exception const&)
-    {
-        rethrow();
     }
 
     return ret;
