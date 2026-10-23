@@ -3,7 +3,7 @@
 #include <xrpl/basics/Blob.h>
 #include <xrpl/basics/base_uint.h>
 #include <xrpl/basics/random.h>
-#include <xrpl/beast/utility/rngfill.h>
+#include <xrpl/basics/random.h>
 #include <xrpl/beast/xor_shift_engine.h>
 #include <xrpl/nodestore/Backend.h>
 #include <xrpl/nodestore/Database.h>
@@ -55,7 +55,7 @@ createPredictableBatch(std::size_t numObjects, std::uint64_t seed)
     for (auto i = 0uz; i < numObjects; ++i)
     {
         NodeObjectType const type = [&] {
-            switch (randInt(rng, 3))
+            switch (randInt(3, rng))
             {
                 case 0:
                     return NodeObjectType::Ledger;
@@ -70,10 +70,10 @@ createPredictableBatch(std::size_t numObjects, std::uint64_t seed)
         }();
 
         UInt256 hash;
-        beast::rngfill(hash.begin(), hash.size(), rng);
+        randFill(hash, rng);
 
-        Blob blob(randInt(rng, kMinPayloadBytes, kMaxPayloadBytes));
-        beast::rngfill(blob.data(), blob.size(), rng);
+        Blob blob(randInt(kMinPayloadBytes, kMaxPayloadBytes, rng));
+        randFill(blob, rng);
 
         batch.emplace_back(NodeObject::createObject(type, std::move(blob), hash));
     }

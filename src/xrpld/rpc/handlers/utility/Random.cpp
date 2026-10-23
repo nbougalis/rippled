@@ -1,5 +1,5 @@
 #include <xrpl/basics/base_uint.h>
-#include <xrpl/beast/utility/rngfill.h>
+#include <xrpl/basics/random.h>
 #include <xrpl/crypto/csprng.h>
 #include <xrpl/json/json_value.h>
 #include <xrpl/protocol/ErrorCodes.h>
@@ -25,11 +25,13 @@ doRandom(rpc::JsonContext const& context)
     // top level too.
     try
     {
-        UInt256 rand;
-        beast::rngfill(rand.begin(), rand.size(), cryptoPrng());
-
         json::Value jvResult;
-        jvResult[jss::random] = to_string(rand);
+        jvResult[jss::random] = [] {
+            UInt256 rand;
+            randFill(rand, cryptoPrng());
+            return to_string(rand);
+        }();
+
         return jvResult;
     }
     catch (std::exception const&)
