@@ -1,6 +1,5 @@
 #pragma once
 
-#include <xrpl/basics/CountedObject.h>
 #include <xrpl/basics/SlabAllocator.h>
 #include <xrpl/basics/Slice.h>
 #include <xrpl/basics/base_uint.h>
@@ -26,7 +25,7 @@ namespace xrpl {
 inline constexpr std::size_t kMaxSHAMapItemBytes = megabytes<std::size_t>(16);
 
 // an item stored in a SHAMap
-class alignas(8) SHAMapItem : public CountedObject<SHAMapItem>
+class alignas(8) SHAMapItem
 {
     // These are used to support boost::intrusive_ptr reference counting
     // These functions are used internally by boost::intrusive_ptr to handle
