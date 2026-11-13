@@ -141,12 +141,12 @@ preflightCheckSigningKeys(
 
     if (!signingPubKey.empty())
     {
-        if (!publicKeyType(makeSlice(signingPubKey)))
+        if (!publicKeyType(signingPubKey))
         {
             JLOG(j.debug()) << "preflightCheckSigningKeys: invalid signing key";
             return temBAD_SIGNATURE;
         }
-        if (rules.enabled(fixCleanup3_5_0) && isWeakEd25519Key(makeSlice(signingPubKey)))
+        if (rules.enabled(fixCleanup3_5_0) && isWeakEd25519Key(signingPubKey))
         {
             JLOG(j.debug()) << "preflightCheckSigningKeys: weak Ed25519 signing key";
             return temBAD_SIGNATURE;
@@ -160,12 +160,12 @@ preflightCheckSigningKeys(
             auto const spk = signer.getFieldVL(sfSigningPubKey);
             if (spk.empty())
                 continue;
-            if (!publicKeyType(makeSlice(spk)))
+            if (!publicKeyType(spk))
             {
                 JLOG(j.debug()) << "preflightCheckSigningKeys: invalid multi-sig signing key";
                 return temBAD_SIGNATURE;
             }
-            if (rules.enabled(fixCleanup3_5_0) && isWeakEd25519Key(makeSlice(spk)))
+            if (rules.enabled(fixCleanup3_5_0) && isWeakEd25519Key(spk))
             {
                 JLOG(j.debug()) << "preflightCheckSigningKeys: weak Ed25519 multi-sig signing key";
                 return temBAD_SIGNATURE;
@@ -1075,14 +1075,14 @@ Transactor::checkSign(
     // Check Single Sign
     XRPL_ASSERT(!pkSigner.empty(), "xrpl::Transactor::checkSign : non-empty signer");
 
-    if (!publicKeyType(makeSlice(pkSigner)))
+    if (!publicKeyType(pkSigner))
     {
         JLOG(j.trace()) << "checkSign: signing public key type is unknown";
         return tefBAD_AUTH;  // FIXME: should be better error!
     }
 
     // Look up the account.
-    auto const idSigner = calcAccountID(PublicKey(makeSlice(pkSigner)));
+    auto const idSigner = calcAccountID(PublicKey(pkSigner));
     auto const sleAccount = view.read(keylet::account(idAccount));
     if (!sleAccount)
     {
@@ -1218,7 +1218,7 @@ Transactor::checkMultiSign(
 
         // spk being non-empty in non-simulate is checked in
         // STTx::checkMultiSign
-        if (!spk.empty() && !publicKeyType(makeSlice(spk)))
+        if (!spk.empty() && !publicKeyType(spk))
         {
             JLOG(j.trace()) << "checkMultiSign: signing public key type is unknown";
             return tefBAD_SIGNATURE;
@@ -1229,7 +1229,7 @@ Transactor::checkMultiSign(
             "xrpl::Transactor::checkMultiSign : non-empty signer or "
             "simulation");
         AccountID const signingAcctIDFromPubKey =
-            spk.empty() ? txSignerAcctID : calcAccountID(PublicKey(makeSlice(spk)));
+            spk.empty() ? txSignerAcctID : calcAccountID(PublicKey(spk));
 
         // Verify that the signingAcctID and the signingAcctIDFromPubKey
         // belong together.  Here are the rules:

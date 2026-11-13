@@ -150,9 +150,9 @@ public:
 
             STObject const object3(elements, it, sfTestObject);
 
-            unexpected(object1.getFieldVL(sfTestVL) != j, "STObject error");
+            unexpected(object1.getFieldVL(sfTestVL) != makeSlice(j), "STObject error");
 
-            unexpected(object3.getFieldVL(sfTestVL) != j, "STObject error");
+            unexpected(object3.getFieldVL(sfTestVL) != makeSlice(j), "STObject error");
         }
 
         {
@@ -656,7 +656,8 @@ public:
             BEAST_EXPECT(sit.empty());
             BEAST_EXPECT(parsed.getCount() == 3);
             BEAST_EXPECT(parsed.getFieldU32(sfSequence) == 7);
-            BEAST_EXPECT(parsed.getFieldObject(sfMemo).getFieldVL(sfMemoData) == Blob({1, 2, 3}));
+            BEAST_EXPECT(
+                parsed.getFieldObject(sfMemo).getFieldVL(sfMemoData) == makeSlice(Blob{1, 2, 3}));
             BEAST_EXPECT(parsed.getFieldArray(sfMemos).size() == 1);
         }
     }
