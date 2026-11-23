@@ -24,6 +24,7 @@
 #include <xrpl/protocol/TER.h>
 #include <xrpl/protocol/TxFormats.h>
 #include <xrpl/protocol/TxMeta.h>
+#include <xrpl/protocol/TxMetaBuilder.h>
 #include <xrpl/protocol/XRPAmount.h>
 
 #include <cstddef>
@@ -58,7 +59,7 @@ ApplyStateTable::apply(RawView& to) const
             case Action::Modify:
                 to.rawReplace(sle);
                 break;
-        };
+        }
     }
 }
 
@@ -120,17 +121,11 @@ ApplyStateTable::apply(
     bool isDryRun,
     beast::Journal j)
 {
-    // Build metadata and insert
-    auto const sTx = std::make_shared<Serializer>();
-    tx.add(*sTx);
     std::shared_ptr<Serializer> sMeta;
     ApplyOutcome outcome;
     if (!to.open() || isDryRun)
     {
-        TxMeta meta(tx.getTransactionID(), to.seq());
-
-        meta.setDeliveredAmount(deliver);
-        meta.setParentBatchID(parentBatchId);
+        TxMetaBuilder meta(tx.getTransactionID(), to.seq(), deliver, parentBatchId);
 
         Mods newMod;
         for (auto const& item : items_)
@@ -259,8 +254,12 @@ ApplyStateTable::apply(
             }
         }
 
+        auto txMeta = std::move(meta).build(ter, to.txCount());
+
+        // The metadata is serialized even for a dry run, so that a dry run
+        // reports the same result as applying the transaction would.
         sMeta = std::make_shared<Serializer>();
-        meta.addRaw(*sMeta, ter, to.txCount());
+        txMeta.getAsObject().add(*sMeta);
 
         // A transaction entry cannot hold metadata longer than
         // detail::kVlMaxLength bytes.
@@ -281,13 +280,16 @@ ApplyStateTable::apply(
 
         // VFALCO For diagnostics do we want to show
         //        metadata even when the base view is open?
-        JLOG(j.trace()) << "metadata " << meta.getJson(JsonOptions::Values::None);
+        JLOG(j.trace()) << "metadata " << txMeta.getJson(JsonOptions::Values::None);
 
-        outcome.metadata = std::move(meta);
+        outcome.metadata = std::move(txMeta);
     }
 
     if (!isDryRun)
     {
+        auto const sTx = std::make_shared<Serializer>();
+        tx.add(*sTx);
+
         to.rawTxInsert(tx.getTransactionID(), sTx, sMeta);
         if (isTesSuccess(ter) && tx.getTxnType() == ttBATCH)
             to.addInnerTxCount(tx.getFieldArray(sfRawTransactions).size());
@@ -295,8 +297,6 @@ ApplyStateTable::apply(
     }
     return outcome;
 }
-
-//---
 
 bool
 ApplyStateTable::exists(ReadView const& base, Keylet const& k) const
@@ -417,7 +417,7 @@ ApplyStateTable::read(ReadView const& base, Keylet const& k) const
         case Action::Insert:
         case Action::Modify:
             break;
-    };
+    }
     if (!k.check(*sle))
         return nullptr;
     return sle;
@@ -451,7 +451,7 @@ ApplyStateTable::peek(ReadView const& base, Keylet const& k)
         case Action::Insert:
         case Action::Modify:
             break;
-    };
+    }
     if (!k.check(*sle))
         return nullptr;
     return sle;
@@ -470,7 +470,7 @@ ApplyStateTable::erase(ReadView const& base, SLE::Ref sle)
     {
         case Action::Erase:
             Throw<std::logic_error>("ApplyStateTable::erase: double erase");
-            break;
+
         case Action::Insert:
             items_.erase(iter);
             break;
@@ -494,7 +494,7 @@ ApplyStateTable::rawErase(ReadView const& base, SLE::Ref sle)
     {
         case Action::Erase:
             Throw<std::logic_error>("ApplyStateTable::rawErase: double erase");
-            break;
+
         case Action::Insert:
             items_.erase(result.first);
             break;
@@ -581,14 +581,14 @@ ApplyStateTable::update(ReadView const& base, SLE::Ref sle)
     {
         case Action::Erase:
             Throw<std::logic_error>("ApplyStateTable::update: erased");
-            break;
+
         case Action::Cache:
             item.first = Action::Modify;
             break;
         case Action::Insert:
         case Action::Modify:
             break;
-    };
+    }
 }
 
 void
@@ -601,7 +601,7 @@ ApplyStateTable::destroyXRP(XRPAmount const& fee)
 
 // Insert this transaction to the SLE's threading list
 void
-ApplyStateTable::threadItem(TxMeta& meta, SLE::Ref sle)
+ApplyStateTable::threadItem(TxMetaBuilder& meta, SLE::Ref sle)
 {
     auto const txID = meta.getTxID();
     auto const ledgerSeq = meta.getLgrSeq();
@@ -611,17 +611,19 @@ ApplyStateTable::threadItem(TxMeta& meta, SLE::Ref sle)
 
     if (oldPrevTxID == txID)
     {
-        // The entry may already be threaded by this transaction, because it is
-        // shared by multiple accounts (think of a trust line). If the hashes
-        // match, the ledger sequences must match too; anything else indicates
-        // corrupted metadata.
+        // The entry may already be threaded to this transaction. This can
+        // happen when it is shared between multiple accounts, e.g. with a
+        // trust line. Since the hashes match, the ledger sequences should
+        // also match, otherwise the metadata we are building is corrupted.
         if (oldPrevLgrSeq != ledgerSeq)
+        {
             logicError(
                 std::format(
                     "ApplyStateTable::threadItem: {} ledger sequence mismatch ({} vs {})",
                     to_string(txID),
                     oldPrevLgrSeq,
                     ledgerSeq));
+        }
 
         return;
     }
@@ -696,7 +698,7 @@ ApplyStateTable::getForMod(ReadView const& base, Key const& key, Mods& mods, bea
 void
 ApplyStateTable::threadTx(
     ReadView const& base,
-    TxMeta& meta,
+    TxMetaBuilder& meta,
     AccountID const& to,
     Mods& mods,
     beast::Journal j)
@@ -715,7 +717,7 @@ ApplyStateTable::threadTx(
 void
 ApplyStateTable::threadOwners(
     ReadView const& base,
-    TxMeta& meta,
+    TxMetaBuilder& meta,
     SLE::ConstRef sle,
     Mods& mods,
     beast::Journal j)

@@ -14,6 +14,7 @@
 #include <xrpl/protocol/STTx.h>
 #include <xrpl/protocol/TER.h>
 #include <xrpl/protocol/TxMeta.h>
+#include <xrpl/protocol/TxMetaBuilder.h>
 #include <xrpl/protocol/XRPAmount.h>
 
 #include <cstddef>
@@ -137,18 +138,23 @@ private:
     using Mods = HashMap<Key, SLE::Pointer>;
 
     static void
-    threadItem(TxMeta& meta, SLE::Ref to);
+    threadItem(TxMetaBuilder& meta, SLE::Ref to);
 
     SLE::Pointer
     getForMod(ReadView const& base, Key const& key, Mods& mods, beast::Journal j);
 
     void
-    threadTx(ReadView const& base, TxMeta& meta, AccountID const& to, Mods& mods, beast::Journal j);
+    threadTx(
+        ReadView const& base,
+        TxMetaBuilder& meta,
+        AccountID const& to,
+        Mods& mods,
+        beast::Journal j);
 
     void
     threadOwners(
         ReadView const& base,
-        TxMeta& meta,
+        TxMetaBuilder& meta,
         SLE::ConstRef sle,
         Mods& mods,
         beast::Journal j);
