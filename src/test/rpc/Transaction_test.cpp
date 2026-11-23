@@ -35,7 +35,6 @@
 #include <memory>
 #include <optional>
 #include <string>
-#include <tuple>
 #include <vector>
 
 namespace xrpl {
@@ -562,18 +561,18 @@ class Transaction_test : public beast::unit_test::Suite
         BEAST_EXPECT(!rpc::encodeCTID(0x0FFF'FFFFUL, 0xFFFFU, 0x1'0000U));
 
         // Test case 5: Valid input values
-        auto const expected51 =
-            std::optional<std::tuple<int32_t, uint16_t, uint16_t>>(std::make_tuple(0, 0, 0));
-        BEAST_EXPECT(rpc::decodeCTID("C000000000000000") == expected51);
-        auto const expected52 =
-            std::optional<std::tuple<int32_t, uint16_t, uint16_t>>(std::make_tuple(1U, 2U, 3U));
-        BEAST_EXPECT(rpc::decodeCTID("C000000100020003") == expected52);
-        auto const expected53 = std::optional<std::tuple<int32_t, uint16_t, uint16_t>>(
-            std::make_tuple(13249191UL, 12911U, 49221U));
-        BEAST_EXPECT(rpc::decodeCTID("C0CA2AA7326FC045") == expected53);
+        BEAST_EXPECT((rpc::decodeCTID("C000000000000000") == rpc::CTID{0, 0, 0}));
+        BEAST_EXPECT((rpc::decodeCTID("C000000100020003") == rpc::CTID{1, 2, 3}));
+        BEAST_EXPECT((rpc::decodeCTID("C0CA2AA7326FC045") == rpc::CTID{13249191, 12911, 49221}));
 
         // Test case 6: ctid not a string or big int
         BEAST_EXPECT(!rpc::decodeCTID(0xCFF));
+        BEAST_EXPECT(!rpc::decodeCTID(0));
+
+        // A negative number is not a CTID, not even the one whose bits are
+        // those of C000000000000000.
+        BEAST_EXPECT(!rpc::decodeCTID(-1));
+        BEAST_EXPECT(!rpc::decodeCTID(-0x4000'0000'0000'0000));
 
         // Test case 7: ctid not a hexadecimal string
         BEAST_EXPECT(!rpc::decodeCTID("C003FFFFFFFFFFFG"));
@@ -589,19 +588,11 @@ class Transaction_test : public beast::unit_test::Suite
 
         // Test case 11: Valid input values
         BEAST_EXPECT(
-            (rpc::decodeCTID(0xCFFF'FFFF'FFFF'FFFFULL) ==
-             std::optional<std::tuple<int32_t, uint16_t, uint16_t>>(
-                 std::make_tuple(0x0FFF'FFFFUL, 0xFFFFU, 0xFFFFU))));
+            (rpc::decodeCTID(0xCFFF'FFFF'FFFF'FFFFULL) == rpc::CTID{0x0FFF'FFFF, 0xFFFF, 0xFFFF}));
+        BEAST_EXPECT((rpc::decodeCTID(0xC000'0000'0000'0000ULL) == rpc::CTID{0, 0, 0}));
+        BEAST_EXPECT((rpc::decodeCTID(0xC000'0001'0002'0003ULL) == rpc::CTID{1, 2, 3}));
         BEAST_EXPECT(
-            (rpc::decodeCTID(0xC000'0000'0000'0000ULL) ==
-             std::optional<std::tuple<int32_t, uint16_t, uint16_t>>(std::make_tuple(0, 0, 0))));
-        BEAST_EXPECT(
-            (rpc::decodeCTID(0xC000'0001'0002'0003ULL) ==
-             std::optional<std::tuple<int32_t, uint16_t, uint16_t>>(std::make_tuple(1U, 2U, 3U))));
-        BEAST_EXPECT(
-            (rpc::decodeCTID(0xC0CA'2AA7'326F'C045ULL) ==
-             std::optional<std::tuple<int32_t, uint16_t, uint16_t>>(
-                 std::make_tuple(1324'9191UL, 12911U, 49221U))));
+            (rpc::decodeCTID(0xC0CA'2AA7'326F'C045ULL) == rpc::CTID{13249191, 12911, 49221}));
 
         // Test case 12: ctid not exactly 16 nibbles
         BEAST_EXPECT(!rpc::decodeCTID(0xC003'FFFF'FFFF'FFF));
@@ -613,6 +604,38 @@ class Transaction_test : public beast::unit_test::Suite
 
         // Test case 14: ctid doesn't start with a C nibble
         BEAST_EXPECT(!rpc::decodeCTID(0xFFFF'FFFF'FFFF'FFFFULL));
+
+        // Test case 15: encoding from the parts
+        BEAST_EXPECT(rpc::encodeCTID(rpc::CTID{1, 2, 3}) == expected13);
+        BEAST_EXPECT(rpc::encodeCTID(rpc::CTID{0x0FFF'FFFF, 0xFFFF, 0xFFFF}) == expected11);
+        BEAST_EXPECT(!rpc::encodeCTID(rpc::CTID{0x1000'0000, 0xFFFF, 0xFFFF}));
+
+        // Test case 16: decoding accepts either case. Starting from upper case,
+        // one character at a time is turned to lower case, until the whole CTID
+        // is lower case. At every step it must decode, and what was decoded must
+        // encode back to the same CTID, in upper case
+        {
+            static constexpr std::string_view kCanonical = "C0CA2AA7326FC045";
+
+            std::string text{kCanonical};
+
+            auto const check = [&] {
+                if (auto const decoded = rpc::decodeCTID(text))
+                    return rpc::encodeCTID(*decoded) == kCanonical;
+
+                return false;
+            };
+
+            BEAST_EXPECTS(check(), text);
+
+            for (char& c : text)
+            {
+                if (c >= 'A' && c <= 'F')
+                    c = static_cast<char>('a' + (c - 'A'));
+
+                BEAST_EXPECTS(check(), text);
+            }
+        }
     }
 
     void
@@ -692,7 +715,6 @@ class Transaction_test : public beast::unit_test::Suite
             }
         }
 
-        // test that if the network is 65535 the ctid is not in the response
         // Using a hash to request the transaction, test the network ID
         // boundary where the CTID is (not) in the response.
         for (uint32_t const netID : {2, 1024, 65535, 65536})
@@ -726,6 +748,12 @@ class Transaction_test : public beast::unit_test::Suite
                 BEAST_EXPECT(
                     jrr[jss::ctid] == *ctid);  // NOLINT(bugprone-unchecked-optional-access)
             }
+
+            // At API version 1 the transaction adds the CTID to its own JSON,
+            // so the check above passes whether or not the handler adds it. At
+            // API version 2 the top-level CTID comes from the handler alone.
+            auto const jrr2 = env.rpc(2U, "json", "tx", to_string(params))[jss::result];
+            BEAST_EXPECT(jrr2.isMember(jss::ctid) == (netID <= 0xFFFF));
         }
 
         // test the wrong network ID was submitted
@@ -754,6 +782,41 @@ class Transaction_test : public beast::unit_test::Suite
                 jrr[jss::error_message] ==
                 "Wrong network. You should submit this request to a node "
                 "running on NetworkID: 21338");
+        }
+
+        // test that a CTID with a ledger range searches the ledger that the
+        // CTID names, and not a range made of its ledger sequence and its
+        // transaction index.
+        //
+        // The transaction index is chosen to be one less than the ledger
+        // sequence. Such a range is empty, so it would count as searched in
+        // full even though the ledger is missing from the database.
+        {
+            Env env{*this, makeNetworkConfig(11111)};
+            std::uint32_t const netID = env.app().getNetworkIDService().getNetworkID();
+
+            auto const alice = Account("alice");
+            env.fund(XRP(1000), alice);
+            env.close();
+
+            // Put ledgerSeq transactions in the ledger, so that the last one
+            // has index ledgerSeq - 1.
+            auto const ledgerSeq = env.current()->header().seq;
+            for (std::uint32_t i = 0; i < ledgerSeq; ++i)
+                env(noop(alice));
+            env.close();
+
+            // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
+            auto const ctid = *rpc::encodeCTID(ledgerSeq, ledgerSeq - 1, netID);
+
+            // The transaction is still in the ledger, but no longer in the
+            // database.
+            env.app().getRelationalDatabase().deleteTransactionByLedgerSeq(ledgerSeq);
+
+            auto const result =
+                env.rpc("tx", ctid, std::to_string(ledgerSeq), std::to_string(ledgerSeq));
+            BEAST_EXPECT(result[jss::result][jss::error] == "txnNotFound");
+            BEAST_EXPECT(!result[jss::result][jss::searched_all].asBool());
         }
     }
 
