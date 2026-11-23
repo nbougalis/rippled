@@ -115,7 +115,7 @@ ApplyOutcome
 ApplyStateTable::apply(
     OpenView& to,
     STTx const& tx,
-    TER ter,
+    TransactionResult result,
     std::optional<STAmount> const& deliver,
     std::optional<UInt256 const> const& parentBatchId,
     bool isDryRun,
@@ -251,7 +251,7 @@ ApplyStateTable::apply(
             }
         }
 
-        auto txMeta = std::move(meta).build(ter, to.txCount());
+        auto txMeta = std::move(meta).build(result, to.txCount());
 
         // The metadata is serialized even for a dry run, so that a dry run
         // reports the same result as applying the transaction would.
@@ -288,7 +288,7 @@ ApplyStateTable::apply(
         tx.add(*sTx);
 
         to.rawTxInsert(tx.getTransactionID(), sTx, sMeta);
-        if (isTesSuccess(ter) && tx.getTxnType() == ttBATCH)
+        if (isTesSuccess(result) && tx.getTxnType() == ttBATCH)
             to.addInnerTxCount(tx.getFieldArray(sfRawTransactions).size());
         apply(to);
     }
