@@ -1850,7 +1850,9 @@ Transactor::operator()()
 
     // We ran through the invariant checker, which can, in some cases,
     // return a tef error code. Don't apply the transaction in that case.
-    if (!isTecClaim(result) && !isTesSuccess(result))
+    auto const stored = storedResult(result);
+
+    if (!stored)
         return logger(result, false);
 
     std::optional<TxMeta> metadata;
@@ -1872,7 +1874,7 @@ Transactor::operator()()
         ctx_.destroyXRP(fee);
 
     // Once we call apply, we will no longer be able to look at view()
-    auto outcome = ctx_.apply(result);
+    auto outcome = ctx_.apply(*stored);
 
     if (outcome.metaDataTooLarge)
     {
@@ -1891,7 +1893,7 @@ Transactor::operator()()
         if (!view().open() && fee != beast::kZero)
             ctx_.destroyXRP(fee);
 
-        outcome = ctx_.apply(result);
+        outcome = ctx_.apply(tecOVERSIZE);
         if (outcome.metaDataTooLarge)
         {
             // Fee claims also consume the Ticket and delete its proposal. If that

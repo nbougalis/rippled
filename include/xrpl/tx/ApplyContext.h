@@ -120,8 +120,12 @@ public:
      *
      * If the outcome says the metadata is too large to record, nothing was
      * written. Call discard() before touching the view again.
+     *
+     * @param result The transaction's result, as it will be recorded.
+     * @return What applying the transaction left behind.
      */
-    [[nodiscard]] ApplyOutcome apply(TER);
+    [[nodiscard]] ApplyOutcome
+    apply(TransactionResult result);
 
     /**
      * Get the number of unapplied changes.
