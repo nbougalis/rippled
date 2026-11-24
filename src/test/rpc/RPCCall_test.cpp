@@ -8,8 +8,7 @@
 #include <xrpld/rpc/detail/Handler.h>
 
 #include <xrpl/beast/unit_test/suite.h>
-#include <xrpl/json/json_reader.h>
-#include <xrpl/json/json_value.h>
+#include <xrpl/json/json.h>
 #include <xrpl/protocol/ApiVersion.h>
 #include <xrpl/protocol/jss.h>
 
@@ -36,7 +35,7 @@ struct RPCCallTestData
     std::vector<char const*> const args;
 
     // If it throws, what does it throw?
-    enum class Exception { NoException = 0, BadCast };
+    enum class Exception { No = 0, Yes };
     Exception const throwsWhat;
 
     // Expected JSON response.
@@ -78,7 +77,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "account_channels: minimal.",
         __LINE__,
         {"account_channels", "rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "account_channels",
     "params" : [
@@ -97,7 +96,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh",
             "rD5MbavGfiSC5m7mkxy1FANuT7s3HxqpoF",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "account_channels",
     "params" : [
@@ -117,7 +116,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh",
             "r9emE59aTWb85t64dAebKrxYMBTpzK5yR7",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "account_channels",
     "params" : [
@@ -137,7 +136,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh",
             "rnUy2SHTrB9DubsPmkJZUXTf5FcNDGrYEA",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "account_channels",
     "params" : [
@@ -158,7 +157,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "rnUy2SHTrB9DubsPmkJZUXTf5FcNDGrYEA",
             "0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "account_channels",
     "params" : [
@@ -180,7 +179,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "rnUy2SHTrB9DubsPmkJZUXTf5FcNDGrYEA",
             "90210",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "account_channels",
     "params" : [
@@ -199,7 +198,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         {
             "account_channels",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "account_channels",
     "params" : [
@@ -221,7 +220,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "current",
             "extra",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "account_channels",
     "params" : [
@@ -240,7 +239,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "account_channels",
             "",  // Note: very few values are detected as bad!
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "account_channels",
     "params" : [
@@ -259,7 +258,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "account_currencies: minimal 1.",
         __LINE__,
         {"account_currencies", "rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "account_currencies",
     "params" : [
@@ -274,7 +273,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "account_currencies: minimal 2.",
         __LINE__,
         {"account_currencies", "racb4o3DrdYxuCfyVa6vsLb7vgju9RFbBr"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "account_currencies",
     "params" : [
@@ -289,7 +288,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "account_currencies: ledger index.",
         __LINE__,
         {"account_currencies", "rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh", "42"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "account_currencies",
     "params" : [
@@ -305,7 +304,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "account_currencies: validated ledger.",
         __LINE__,
         {"account_currencies", "rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh", "validated"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "account_currencies",
     "params" : [
@@ -321,7 +320,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "account_currencies: current ledger.",
         __LINE__,
         {"account_currencies", "rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh", "current"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "account_currencies",
     "params" : [
@@ -339,7 +338,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         {
             "account_currencies",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "account_currencies",
     "params" : [
@@ -355,7 +354,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "account_currencies: too many arguments.",
         __LINE__,
         {"account_currencies", "rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh", "current", "spare1", "spare2"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "account_currencies",
     "params" : [
@@ -371,7 +370,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "account_currencies: invalid second argument.",
         __LINE__,
         {"account_currencies", "rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh", "yup"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "account_currencies",
     "params" : [
@@ -390,7 +389,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "account_currencies",
             "",  // Note: very few values are detected as bad!
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "account_currencies",
     "params" : [
@@ -409,7 +408,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "account_info: minimal.",
         __LINE__,
         {"account_info", "rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "account_info",
     "params" : [
@@ -424,7 +423,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "account_info: with numeric ledger index.",
         __LINE__,
         {"account_info", "rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh", "77777"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "account_info",
     "params" : [
@@ -440,7 +439,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "account_info: with text ledger index.",
         __LINE__,
         {"account_info", "rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh", "closed"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "account_info",
     "params" : [
@@ -460,7 +459,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh",
             "0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "account_info",
     "params" : [
@@ -476,7 +475,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "account_info: with ledger index.",
         __LINE__,
         {"account_info", "rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh", "validated"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "account_info",
     "params" : [
@@ -494,7 +493,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         {
             "account_info",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "account_info",
     "params" : [
@@ -510,7 +509,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "account_info: too many arguments.",
         __LINE__,
         {"account_info", "rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh", "current", "extra1", "extra2"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "account_info",
     "params" : [
@@ -529,7 +528,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "account_info",
             "",  // Note: very few values are detected as bad!
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "account_info",
     "params" : [
@@ -548,13 +547,13 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "account_lines: minimal.",
         __LINE__,
         {"account_lines", "rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "account_lines",
     "params" : [
       {
          "api_version" : %API_VER%,
-         "account" : "rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh",
+         "account" : "rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh"
       }
     ]
     })",
@@ -567,7 +566,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh",
             "rnUy2SHTrB9DubsPmkJZUXTf5FcNDGrYEA",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "account_lines",
     "params" : [
@@ -588,7 +587,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "rnUy2SHTrB9DubsPmkJZUXTf5FcNDGrYEA",
             "888888888",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "account_lines",
     "params" : [
@@ -610,7 +609,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "rnUy2SHTrB9DubsPmkJZUXTf5FcNDGrYEA",
             "closed",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "account_lines",
     "params" : [
@@ -632,7 +631,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "rnUy2SHTrB9DubsPmkJZUXTf5FcNDGrYEA",
             "FFFFEEEEDDDDCCCCBBBBAAAA9999888877776666555544443333222211110000",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "account_lines",
     "params" : [
@@ -651,7 +650,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         {
             "account_lines",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "account_lines",
     "params" : [
@@ -674,7 +673,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "12345678",
             "current",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "account_lines",
     "params" : [
@@ -699,7 +698,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "current",
             "0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "account_lines",
     "params" : [
@@ -724,7 +723,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF",
             "validated",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "account_lines",
     "params" : [
@@ -743,7 +742,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "account_lines",
             "",  // Note: very few values are detected as bad!
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "account_lines",
     "params" : [
@@ -763,7 +762,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh",
             "",  // Note: very few values are detected as bad!
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "account_lines",
     "params" : [
@@ -783,7 +782,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "rnUy2SHTrB9DubsPmkJZUXTf5FcNDGrYEA",
             "not_a_ledger",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "account_lines",
     "params" : [
@@ -803,7 +802,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "account_objects: minimal.",
         __LINE__,
         {"account_objects", "rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "account_objects",
     "params" : [
@@ -818,7 +817,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "account_objects: with numeric ledger index.",
         __LINE__,
         {"account_objects", "rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh", "77777"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "account_objects",
     "params" : [
@@ -834,7 +833,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "account_objects: with text ledger index.",
         __LINE__,
         {"account_objects", "rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh", "closed"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "account_objects",
     "params" : [
@@ -854,7 +853,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh",
             "0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "account_objects",
     "params" : [
@@ -870,7 +869,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "account_objects: with ledger index.",
         __LINE__,
         {"account_objects", "rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh", "validated"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "account_objects",
     "params" : [
@@ -888,7 +887,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         {
             "account_objects",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "account_objects",
     "params" : [
@@ -911,7 +910,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "extra1",
             "extra2",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "account_objects",
     "params" : [
@@ -934,7 +933,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "extra2",
             "extra3",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "account_objects",
     "params" : [
@@ -957,7 +956,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "extra3",
             "extra4",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "account_objects",
     "params" : [
@@ -976,7 +975,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "account_objects",
             "",  // Note: very few values are detected as bad!
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "account_objects",
     "params" : [
@@ -994,7 +993,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "account_objects: invalid ledger selection 1.",
         __LINE__,
         {"account_objects", "rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh", "no_ledger"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "account_objects",
     "params" : [
@@ -1012,7 +1011,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "account_objects: invalid ledger selection 2.",
         __LINE__,
         {"account_objects", "rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh", "no_ledger"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "account_objects",
     "params" : [
@@ -1031,7 +1030,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "account_offers: minimal.",
         __LINE__,
         {"account_offers", "rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "account_offers",
     "params" : [
@@ -1046,7 +1045,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "account_offers: with numeric ledger index.",
         __LINE__,
         {"account_offers", "rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh", "987654321"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "account_offers",
     "params" : [
@@ -1062,7 +1061,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "account_offers: with text ledger index.",
         __LINE__,
         {"account_offers", "rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh", "validated"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "account_offers",
     "params" : [
@@ -1082,7 +1081,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh",
             "0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "account_offers",
     "params" : [
@@ -1098,7 +1097,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "account_offers: with ledger index.",
         __LINE__,
         {"account_offers", "rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh", "validated"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "account_offers",
     "params" : [
@@ -1116,7 +1115,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         {
             "account_offers",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "account_offers",
     "params" : [
@@ -1133,7 +1132,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "account_offers: four arguments.",
         __LINE__,
         {"account_offers", "rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh", "current", "extra"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "account_offers",
     "params" : [
@@ -1155,7 +1154,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "extra2",
             "extra3",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "account_offers",
     "params" : [
@@ -1174,7 +1173,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "account_offers",
             "",  // Note: very few values are detected as bad!
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "account_offers",
     "params" : [
@@ -1192,7 +1191,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "account_offers: invalid ledger selection 1.",
         __LINE__,
         {"account_offers", "rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh", "no_ledger"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "account_offers",
     "params" : [
@@ -1210,7 +1209,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "account_offers: invalid ledger selection 2.",
         __LINE__,
         {"account_offers", "rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh", "no_ledger"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "account_offers",
     "params" : [
@@ -1229,13 +1228,13 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "account_tx: minimal.",
         __LINE__,
         {"account_tx", "rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "account_tx",
     "params" : [
       {
          "api_version" : %API_VER%,
-         "account" : "rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh",
+         "account" : "rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh"
       }
     ]
     })",
@@ -1244,7 +1243,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "account_tx: ledger_index .",
         __LINE__,
         {"account_tx", "rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh", "444"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "account_tx",
     "params" : [
@@ -1267,7 +1266,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "binary",
             "count",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "account_tx",
     "params" : [
@@ -1286,7 +1285,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "account_tx: ledger_index_min and _max.",
         __LINE__,
         {"account_tx", "rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh", "-1", "-1"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "account_tx",
     "params" : [
@@ -1311,7 +1310,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "count",
             "descending",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "account_tx",
     "params" : [
@@ -1331,7 +1330,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "account_tx: ledger_index_min and _max plus limit.",
         __LINE__,
         {"account_tx", "rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh", "247", "-1", "300"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "account_tx",
     "params" : [
@@ -1358,7 +1357,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "descending",
             "binary",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "account_tx",
     "params" : [
@@ -1379,7 +1378,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "account_tx: ledger_index_min and _max plus limit and offset.",
         __LINE__,
         {"account_tx", "rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh", "589", "590", "67", "45"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "account_tx",
     "params" : [
@@ -1407,7 +1406,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "descending",
             "count",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "account_tx",
     "params" : [
@@ -1430,7 +1429,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         {
             "account_tx",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "account_tx",
     "params" : [
@@ -1457,7 +1456,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "count",
             "binary",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "account_tx",
     "params" : [
@@ -1473,7 +1472,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "account_tx: invalid accountID.",
         __LINE__,
         {"account_tx", "rHb9CJAWyB4rj9!VRWn96DkukG4bwdtyTh"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "account_tx",
     "params" : [
@@ -1490,7 +1489,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "account_tx: invalid ledger.",
         __LINE__,
         {"account_tx", "rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh", "-478.7"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "account_tx",
     "params" : [
@@ -1506,7 +1505,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "account_tx: max less than min.",
         __LINE__,
         {"account_tx", "rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh", "580", "579"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         {
             R"({
     "method" : "account_tx",
@@ -1535,7 +1534,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "account_tx: non-integer min.",
         __LINE__,
         {"account_tx", "rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh", "Binary", "-1"},
-        RPCCallTestData::Exception::BadCast,
+        RPCCallTestData::Exception::Yes,
         R"()",
     },
     {
@@ -1543,7 +1542,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "account_tx: non-integer max.",
         __LINE__,
         {"account_tx", "rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh", "-1", "counts"},
-        RPCCallTestData::Exception::BadCast,
+        RPCCallTestData::Exception::Yes,
         R"()",
     },
     {
@@ -1551,7 +1550,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "account_tx: non-integer offset.",
         __LINE__,
         {"account_tx", "rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh", "-1", "-1", "decending"},
-        RPCCallTestData::Exception::BadCast,
+        RPCCallTestData::Exception::Yes,
         R"()",
     },
     {
@@ -1559,7 +1558,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "account_tx: non-integer limit.",
         __LINE__,
         {"account_tx", "rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh", "-1", "-1", "300", "false"},
-        RPCCallTestData::Exception::BadCast,
+        RPCCallTestData::Exception::Yes,
         R"()",
     },
     {
@@ -1576,7 +1575,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "false",
             "false",
         },
-        RPCCallTestData::Exception::BadCast,
+        RPCCallTestData::Exception::Yes,
         R"()",
     },
 
@@ -1590,7 +1589,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "USD",
             "EUR",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "book_offers",
     "params" : [
@@ -1614,7 +1613,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "USD/rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh",
             "EUR/rnUy2SHTrB9DubsPmkJZUXTf5FcNDGrYEA",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "book_offers",
     "params" : [
@@ -1638,7 +1637,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "book_offers: add issuer.",
         __LINE__,
         {"book_offers", "USD", "EUR", "rnUy2SHTrB9DubsPmkJZUXTf5FcNDGrYEA"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "book_offers",
     "params" : [
@@ -1665,7 +1664,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "rnUy2SHTrB9DubsPmkJZUXTf5FcNDGrYEA",
             "666",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "book_offers",
     "params" : [
@@ -1694,7 +1693,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "rnUy2SHTrB9DubsPmkJZUXTf5FcNDGrYEA",
             "current",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "book_offers",
     "params" : [
@@ -1723,7 +1722,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "rnUy2SHTrB9DubsPmkJZUXTf5FcNDGrYEA",
             "ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "book_offers",
     "params" : [
@@ -1754,7 +1753,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789",
             "200",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "book_offers",
     "params" : [
@@ -1789,7 +1788,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "0",
             "MyMarker",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "book_offers",
     "params" : [
@@ -1817,7 +1816,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         {
             "book_offers",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "book_offers",
     "params" : [
@@ -1843,7 +1842,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "MyMarker",
             "extra",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "book_offers",
     "params" : [
@@ -1864,7 +1863,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "/rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh",
             "EUR/rnUy2SHTrB9DubsPmkJZUXTf5FcNDGrYEA",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "book_offers",
     "params" : [
@@ -1884,7 +1883,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "USD/rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh",
             "/rnUy2SHTrB9DubsPmkJZUXTf5FcNDGrYEA",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "book_offers",
     "params" : [
@@ -1900,7 +1899,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "book_offers: invalid issuer.",
         __LINE__,
         {"book_offers", "USD", "EUR", "not_a_valid_issuer"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "book_offers",
     "params" : [
@@ -1927,7 +1926,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "rnUy2SHTrB9DubsPmkJZUXTf5FcNDGrYEA",
             "not_a_ledger",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "book_offers",
     "params" : [
@@ -1958,7 +1957,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789",
             "not_a_number",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "book_offers",
     "params" : [
@@ -1979,12 +1978,12 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         {
             "can_delete",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "can_delete",
     "params" : [
       {
-         "api_version" : %API_VER%,
+         "api_version" : %API_VER%
       }
     ]
     })",
@@ -1996,7 +1995,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "can_delete",
             "4294967295",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "can_delete",
     "params" : [
@@ -2014,7 +2013,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "can_delete",
             "FEDCBA9876543210FEDCBA9876543210FEDCBA9876543210FEDCBA9876543210",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "can_delete",
     "params" : [
@@ -2032,7 +2031,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "can_delete",
             "always",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "can_delete",
     "params" : [
@@ -2050,7 +2049,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "can_delete",
             "never",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "can_delete",
     "params" : [
@@ -2068,7 +2067,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "can_delete",
             "now",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "can_delete",
     "params" : [
@@ -2083,7 +2082,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "can_delete: too many arguments.",
         __LINE__,
         {"can_delete", "always", "never"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "can_delete",
     "params" : [
@@ -2099,7 +2098,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "can_delete: invalid argument.",
         __LINE__,
         {"can_delete", "invalid"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "can_delete",
     "params" : [
@@ -2118,7 +2117,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "can_delete",
             "4294967296",
         },
-        RPCCallTestData::Exception::BadCast,
+        RPCCallTestData::Exception::Yes,
         R"()",
     },
     {
@@ -2129,7 +2128,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "can_delete",
             "0123456701234567012345670123456701234567012345670123456701234567",
         },
-        RPCCallTestData::Exception::BadCast,
+        RPCCallTestData::Exception::Yes,
         R"()",
     },
 
@@ -2144,7 +2143,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF",
             "18446744073709551615",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "channel_authorize",
     "params" : [
@@ -2165,7 +2164,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "secret_can_be_anything",
             "0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "channel_authorize",
     "params" : [
@@ -2188,7 +2187,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "whatever",
             "whenever",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "channel_authorize",
     "params" : [
@@ -2210,7 +2209,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "2000",
             "whatever",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "channel_authorize",
     "params" : [
@@ -2231,7 +2230,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF",
             "2000",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "channel_authorize",
     "params" : [
@@ -2252,7 +2251,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "10123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF",
             "2000",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "channel_authorize",
     "params" : [
@@ -2273,7 +2272,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEZ",
             "2000",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "channel_authorize",
     "params" : [
@@ -2294,7 +2293,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF",
             "-1",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "channel_authorize",
     "params" : [
@@ -2315,7 +2314,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF",
             "18446744073709551616",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "channel_authorize",
     "params" : [
@@ -2340,7 +2339,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "0",
             "DEADBEEF",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "channel_verify",
     "params" : [
@@ -2364,7 +2363,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "18446744073709551615",
             "DEADBEEF",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "channel_verify",
     "params" : [
@@ -2386,7 +2385,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "aB4BXXLuPu8DpVuyq1DBiu3SrPdtK9AYZisKhu8mvkoiUD8J9Gov",
             "0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "channel_verify",
     "params" : [
@@ -2409,7 +2408,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "DEADBEEF",
             "Whatever",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "channel_verify",
     "params" : [
@@ -2431,7 +2430,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "2000",
             "DEADBEEF",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "channel_verify",
     "params" : [
@@ -2453,7 +2452,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "2000",
             "DEADBEEF",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "channel_verify",
     "params" : [
@@ -2475,7 +2474,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "2000",
             "DEADBEEF",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "channel_verify",
     "params" : [
@@ -2497,7 +2496,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "2000",
             "DEADBEEF",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "channel_verify",
     "params" : [
@@ -2519,7 +2518,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "-1",
             "DEADBEEF",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "channel_verify",
     "params" : [
@@ -2541,7 +2540,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "18446744073709551616",
             "DEADBEEF",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "channel_verify",
     "params" : [
@@ -2563,7 +2562,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "40000000",
             "ThisIsNotHexadecimal",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "channel_verify",
     "params" : [
@@ -2587,7 +2586,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "connect",
             "ThereIsNoCheckingOnTheIPFormat",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "connect",
     "params" : [
@@ -2602,7 +2601,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "connect: ip and port.",
         __LINE__,
         {"connect", "ThereIsNoCheckingOnTheIPFormat", "6561"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "connect",
     "params" : [
@@ -2620,7 +2619,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         {
             "connect",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "connect",
     "params" : [
@@ -2636,7 +2635,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "connect: too many arguments.",
         __LINE__,
         {"connect", "ThereIsNoCheckingOnTheIPFormat", "6561", "extra"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "connect",
     "params" : [
@@ -2657,7 +2656,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "ThereIsNoCheckingOnTheIPFormat",
             "-1",
         },
-        RPCCallTestData::Exception::BadCast,
+        RPCCallTestData::Exception::Yes,
         R"()",
     },
     {
@@ -2669,7 +2668,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "ThereIsNoCheckingOnTheIPFormat",
             "4294967296",
         },
-        RPCCallTestData::Exception::BadCast,
+        RPCCallTestData::Exception::Yes,
         R"()",
     },
 
@@ -2681,7 +2680,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         {
             "consensus_info",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "consensus_info",
     "params" : [
@@ -2695,7 +2694,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "consensus_info: too many arguments.",
         __LINE__,
         {"consensus_info", "whatever"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "consensus_info",
     "params" : [
@@ -2718,7 +2717,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "source_account_NotValidated",
             "destination_account_NotValidated",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "deposit_authorized",
     "params" : [
@@ -2739,7 +2738,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "destination_account_NotValidated",
             "validated",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "deposit_authorized",
     "params" : [
@@ -2769,7 +2768,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "cred7",
             "cred8",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "deposit_authorized",
     "params" : [
@@ -2792,7 +2791,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "destination_account_NotValidated",
             "ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "deposit_authorized",
     "params" : [
@@ -2812,7 +2811,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "deposit_authorized",
             "source_account_NotValidated",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "deposit_authorized",
     "params" : [
@@ -2842,7 +2841,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "cred8",
             "too_much",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "deposit_authorized",
     "params" : [
@@ -2863,7 +2862,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "destination_account_NotValidated",
             "NotALedger",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "deposit_authorized",
     "params" : [
@@ -2885,12 +2884,12 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         {
             "feature",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "feature",
     "params" : [
       {
-         "api_version" : %API_VER%,
+         "api_version" : %API_VER%
       }
     ]
     })",
@@ -2899,7 +2898,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "feature: with name.",
         __LINE__,
         {"feature", "featureNameOrHexIsNotValidated"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "feature",
     "params" : [
@@ -2919,7 +2918,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "76543210",
             "accept",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "feature",
     "params" : [
@@ -2935,7 +2934,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "feature: reject.",
         __LINE__,
         {"feature", "0", "reject"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "feature",
     "params" : [
@@ -2951,7 +2950,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "feature: too many arguments.",
         __LINE__,
         {"feature", "featureNameOrHexIsNotValidated", "accept", "anotherArg"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "feature",
     "params" : [
@@ -2971,7 +2970,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "featureNameOrHexIsNotValidated",
             "veto",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "feature",
     "params" : [
@@ -2992,12 +2991,12 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         {
             "fetch_info",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "fetch_info",
     "params" : [
       {
-         "api_version" : %API_VER%,
+         "api_version" : %API_VER%
       }
     ]
     })",
@@ -3006,7 +3005,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "fetch_info: clear.",
         __LINE__,
         {"fetch_info", "clear"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "fetch_info",
     "params" : [
@@ -3021,7 +3020,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "fetch_info: too many arguments.",
         __LINE__,
         {"fetch_info", "clear", "other"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "fetch_info",
     "params" : [
@@ -3037,7 +3036,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "fetch_info: other trailing argument.",
         __LINE__,
         {"fetch_info", "too"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "fetch_info",
     "params" : [
@@ -3055,13 +3054,13 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "gateway_balances: minimal.",
         __LINE__,
         {"gateway_balances", "rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "gateway_balances",
     "params" : [
       {
          "api_version" : %API_VER%,
-         "account" : "rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh",
+         "account" : "rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh"
       }
     ]
     })",
@@ -3070,7 +3069,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "gateway_balances: with ledger index.",
         __LINE__,
         {"gateway_balances", "890765", "rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "gateway_balances",
     "params" : [
@@ -3086,7 +3085,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "gateway_balances: with text ledger index.",
         __LINE__,
         {"gateway_balances", "current", "rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "gateway_balances",
     "params" : [
@@ -3106,7 +3105,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "0123456789ABCDEFGHIJKLMNOPQRSTUV0123456789ABCDEFGHIJKLMNOPQRSTUV",
             "rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "gateway_balances",
     "params" : [
@@ -3122,7 +3121,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "gateway_balances: 1 hotwallet.",
         __LINE__,
         {"gateway_balances", "rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh", "hotwallet_is_not_validated"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "gateway_balances",
     "params" : [
@@ -3145,7 +3144,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "hotwallet_is_not_validated_2",
             "hotwallet_is_not_validated_3",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "gateway_balances",
     "params" : [
@@ -3168,7 +3167,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         {
             "gateway_balances",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "gateway_balances",
     "params" : [
@@ -3184,7 +3183,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "gateway_balances: empty first argument.",
         __LINE__,
         {"gateway_balances", ""},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "gateway_balances",
     "params" : [
@@ -3203,7 +3202,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "gateway_balances",
             "890765",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "gateway_balances",
     "params" : [
@@ -3222,7 +3221,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "gateway_balances",
             "current",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "gateway_balances",
     "params" : [
@@ -3241,7 +3240,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "gateway_balances",
             "0123456789ABCDEFGHIJKLMNOPQRSTUV0123456789ABCDEFGHIJKLMNOPQRSTUV",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "gateway_balances",
     "params" : [
@@ -3262,12 +3261,12 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         {
             "get_counts",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "get_counts",
     "params" : [
       {
-         "api_version" : %API_VER%,
+         "api_version" : %API_VER%
       }
     ]
     })",
@@ -3276,7 +3275,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "get_counts: with maximum count.",
         __LINE__,
         {"get_counts", "100"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "get_counts",
     "params" : [
@@ -3291,7 +3290,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "get_counts: too many arguments.",
         __LINE__,
         {"get_counts", "100", "whatever"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "get_counts",
     "params" : [
@@ -3310,14 +3309,14 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "get_counts",
             "-1",
         },
-        RPCCallTestData::Exception::BadCast,
+        RPCCallTestData::Exception::Yes,
         R"()",
     },
     {
         "get_counts: count too large.",
         __LINE__,
         {"get_counts", "4294967296"},
-        RPCCallTestData::Exception::BadCast,
+        RPCCallTestData::Exception::Yes,
         R"()",
     },
 
@@ -3331,7 +3330,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "command",
             R"({"json_argument":true})",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "command",
     "params" : [
@@ -3351,7 +3350,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "command",
             R"({})",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "command",
     "params" : [
@@ -3366,7 +3365,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "json: too few arguments.",
         __LINE__,
         {"json", "command"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "json",
     "params" : [
@@ -3382,7 +3381,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "json: too many arguments.",
         __LINE__,
         {"json", "command", R"({"json_argument":true})", "extra"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "json",
     "params" : [
@@ -3402,7 +3401,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "command",
             R"(["arg1","arg2"])",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "json",
     "params" : [
@@ -3422,7 +3421,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "command",
             R"({"json_argument":true,})",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "json",
     "params" : [
@@ -3444,7 +3443,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "json2",
             R"({"jsonrpc":"2.0","ripplerpc":"2.0","id":"A1","method":"call_1"})",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "id" : "A1",
     "jsonrpc" : "2.0",
@@ -3474,7 +3473,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "params" : [{"inner_arg" : "yup"}]
         })",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "id" : "A1",
     "jsonrpc" : "2.0",
@@ -3501,7 +3500,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "json2",
             R"([{"jsonrpc":"2.0","ripplerpc":"2.0","id":"A1","method":"call_1"}])",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "json2",
     "params" : [
@@ -3530,7 +3529,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "params" : [{"inner_arg" : "yup"}]}
         ])",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "json2",
    "params" : [
@@ -3554,7 +3553,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         {
             "json2",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "json2",
     "params" : [
@@ -3570,7 +3569,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "json2: too many arguments.",
         __LINE__,
         {"json2", R"({"jsonrpc":"2.0","ripplerpc":"2.0","id":"A1","method":"call_this"})", "extra"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "json2",
     "params" : [
@@ -3589,22 +3588,18 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "json2",
             R"({"jsonrpc":"2.0","ripplerpc":"2.0","id":"A1","method":"call_1",})",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
+        // Nothing is recovered from a document that fails to parse, so the
+        // error cannot echo the id, jsonrpc or ripplerpc members of the request.
         R"({
-    "id" : "A1",
-    "jsonrpc" : "2.0",
     "method" : "json2",
     "params" : [
       {
          "error" : "invalidParams",
          "error_code" : 31,
-         "error_message" : "Invalid parameters.",
-         "id" : "A1",
-         "jsonrpc" : "2.0",
-         "ripplerpc" : "2.0"
+         "error_message" : "Invalid parameters."
       }
-    ],
-    "ripplerpc" : "2.0"
+    ]
     })",
     },
     {
@@ -3614,7 +3609,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "json2",
             R"({"ripplerpc":"2.0","id":"A1","method":"call_1"})",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "id" : "A1",
     "method" : "json2",
@@ -3637,7 +3632,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "json2",
             R"({"jsonrpc":"2.1","ripplerpc":"2.0","id":"A1","method":"call_1"})",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "id" : "A1",
     "jsonrpc" : "2.1",
@@ -3662,7 +3657,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "json2",
             R"({"jsonrpc":"2.0","id":"A1","method":"call_1"})",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "id" : "A1",
     "jsonrpc" : "2.0",
@@ -3685,7 +3680,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "json2",
             R"({"jsonrpc":"2.0","ripplerpc":"2.00","id":"A1","method":"call_1"})",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "id" : "A1",
     "jsonrpc" : "2.0",
@@ -3710,7 +3705,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "json2",
             R"({"jsonrpc":"2.0","ripplerpc":"2.0","method":"call_1"})",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "jsonrpc" : "2.0",
     "method" : "json2",
@@ -3733,7 +3728,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "json2",
             R"({"jsonrpc":"2.0","ripplerpc":"2.0","id":"A1"})",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "id" : "A1",
     "jsonrpc" : "2.0",
@@ -3758,7 +3753,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "json2",
             R"([])",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "json2",
     "params" : [
@@ -3777,7 +3772,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "json2",
             R"([{"jsonrpc":"2.0","ripplerpc":"2.0","id":"A1","method":"call_1",[]}])",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "json2",
     "params" : [
@@ -3802,7 +3797,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             }
         ])",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "json2",
     "params" : [
@@ -3827,7 +3822,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "params" : true
         })",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
    "id" : "A1",
    "jsonrpc" : "2.0",
@@ -3852,12 +3847,12 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "ledger: minimal.",
         __LINE__,
         {"ledger"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "ledger",
     "params" : [
       {
-         "api_version" : %API_VER%,
+         "api_version" : %API_VER%
       }
     ]
     })",
@@ -3866,7 +3861,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "ledger: ledger index.",
         __LINE__,
         {"ledger", "4294967295"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "ledger",
     "params" : [
@@ -3881,7 +3876,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "ledger: text ledger index.",
         __LINE__,
         {"ledger", "validated"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "ledger",
     "params" : [
@@ -3896,7 +3891,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "ledger: ledger hash.",
         __LINE__,
         {"ledger", "ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "ledger",
     "params" : [
@@ -3911,7 +3906,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "ledger: full.",
         __LINE__,
         {"ledger", "current", "full"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "ledger",
     "params" : [
@@ -3927,7 +3922,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "ledger: tx.",
         __LINE__,
         {"ledger", "closed", "tx"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "ledger",
     "params" : [
@@ -3944,7 +3939,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "ledger: too many arguments.",
         __LINE__,
         {"ledger", "4294967295", "spare"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "ledger",
     "params" : [
@@ -3959,7 +3954,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "ledger: ledger index too small.",
         __LINE__,
         {"ledger", "-1"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "ledger",
     "params" : [
@@ -3974,7 +3969,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "ledger: ledger index too big.",
         __LINE__,
         {"ledger", "4294967296"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "ledger",
     "params" : [
@@ -3989,7 +3984,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "ledger: invalid ledger text.",
         __LINE__,
         {"ledger", "latest"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "ledger",
     "params" : [
@@ -4004,7 +3999,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "ledger: unsupported final argument.",
         __LINE__,
         {"ledger", "current", "expand"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "ledger",
     "params" : [
@@ -4022,12 +4017,12 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "ledger_closed: minimal.",
         __LINE__,
         {"ledger_closed"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "ledger_closed",
     "params" : [
       {
-         "api_version" : %API_VER%,
+         "api_version" : %API_VER%
       }
     ]
     })",
@@ -4036,7 +4031,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "ledger_closed: too many arguments.",
         __LINE__,
         {"ledger_closed", "today"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "ledger_closed",
     "params" : [
@@ -4055,12 +4050,12 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "ledger_current: minimal.",
         __LINE__,
         {"ledger_current"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "ledger_current",
     "params" : [
       {
-         "api_version" : %API_VER%,
+         "api_version" : %API_VER%
       }
     ]
     })",
@@ -4069,7 +4064,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "ledger_current: too many arguments.",
         __LINE__,
         {"ledger_current", "today"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "ledger_current",
     "params" : [
@@ -4088,7 +4083,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "ledger_header: ledger index.",
         __LINE__,
         {"ledger_header", "4294967295"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "ledger_header",
     "params" : [
@@ -4103,7 +4098,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "ledger_header: ledger hash.",
         __LINE__,
         {"ledger_header", "ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "ledger_header",
     "params" : [
@@ -4120,7 +4115,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         {
             "ledger_header",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "ledger_header",
     "params" : [
@@ -4136,7 +4131,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "ledger_header: too many arguments.",
         __LINE__,
         {"ledger_header", "4294967295", "spare"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "ledger_header",
     "params" : [
@@ -4152,7 +4147,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "ledger_header: text ledger index.",
         __LINE__,
         {"ledger_header", "current"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "ledger_header",
     "params" : [
@@ -4167,7 +4162,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "ledger_header: ledger index too small.",
         __LINE__,
         {"ledger_header", "-1"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "ledger_header",
     "params" : [
@@ -4182,7 +4177,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "ledger_header: ledger index too big.",
         __LINE__,
         {"ledger_header", "4294967296"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "ledger_header",
     "params" : [
@@ -4200,7 +4195,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "ledger_request: ledger index.",
         __LINE__,
         {"ledger_request", "4294967295"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "ledger_request",
     "params" : [
@@ -4215,7 +4210,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "ledger_request: ledger hash.",
         __LINE__,
         {"ledger_request", "ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "ledger_request",
     "params" : [
@@ -4232,7 +4227,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         {
             "ledger_request",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "ledger_request",
     "params" : [
@@ -4248,7 +4243,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "ledger_request: too many arguments.",
         __LINE__,
         {"ledger_request", "4294967295", "spare"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "ledger_request",
     "params" : [
@@ -4264,7 +4259,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "ledger_request: text ledger index.",
         __LINE__,
         {"ledger_request", "current"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "ledger_request",
     "params" : [
@@ -4279,7 +4274,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "ledger_request: ledger index too small.",
         __LINE__,
         {"ledger_request", "-1"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "ledger_request",
     "params" : [
@@ -4294,7 +4289,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "ledger_request: ledger index too big.",
         __LINE__,
         {"ledger_request", "4294967296"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "ledger_request",
     "params" : [
@@ -4314,12 +4309,12 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         {
             "log_level",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "log_level",
     "params" : [
       {
-         "api_version" : %API_VER%,
+         "api_version" : %API_VER%
       }
     ]
     })",
@@ -4328,7 +4323,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "log_level: fatal.",
         __LINE__,
         {"log_level", "fatal"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "log_level",
     "params" : [
@@ -4343,7 +4338,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "log_level: error.",
         __LINE__,
         {"log_level", "error"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "log_level",
     "params" : [
@@ -4358,7 +4353,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "log_level: warn.",
         __LINE__,
         {"log_level", "warn"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "log_level",
     "params" : [
@@ -4373,7 +4368,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "log_level: debug.",
         __LINE__,
         {"log_level", "debug"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "log_level",
     "params" : [
@@ -4388,7 +4383,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "log_level: trace.",
         __LINE__,
         {"log_level", "trace"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "log_level",
     "params" : [
@@ -4403,7 +4398,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "log_level: base partition.",
         __LINE__,
         {"log_level", "base", "trace"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "log_level",
     "params" : [
@@ -4419,7 +4414,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "log_level: partition_name.",
         __LINE__,
         {"log_level", "partition_name", "fatal"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "log_level",
     "params" : [
@@ -4435,7 +4430,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "log_level: too many arguments.",
         __LINE__,
         {"log_level", "partition_name", "fatal", "extra"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "log_level",
     "params" : [
@@ -4451,7 +4446,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "log_level: invalid severity.",
         __LINE__,
         {"log_level", "err"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "log_level",
     "params" : [
@@ -4470,7 +4465,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "fatal",
             "partition_name",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "log_level",
     "params" : [
@@ -4491,12 +4486,12 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         {
             "logrotate",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "logrotate",
     "params" : [
       {
-         "api_version" : %API_VER%,
+         "api_version" : %API_VER%
       }
     ]
     })",
@@ -4505,7 +4500,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "logrotate: too many arguments.",
         __LINE__,
         {"logrotate", "extra"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "logrotate",
     "params" : [
@@ -4524,7 +4519,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "owner_info: minimal.",
         __LINE__,
         {"owner_info", "rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "owner_info",
     "params" : [
@@ -4539,7 +4534,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "owner_info: with numeric ledger index.",
         __LINE__,
         {"owner_info", "rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh", "987654321"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "owner_info",
     "params" : [
@@ -4555,7 +4550,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "owner_info: with text ledger index.",
         __LINE__,
         {"owner_info", "rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh", "validated"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "owner_info",
     "params" : [
@@ -4575,7 +4570,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh",
             "0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "owner_info",
     "params" : [
@@ -4591,7 +4586,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "owner_info: with ledger index.",
         __LINE__,
         {"owner_info", "rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh", "validated"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "owner_info",
     "params" : [
@@ -4609,7 +4604,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         {
             "owner_info",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "owner_info",
     "params" : [
@@ -4631,7 +4626,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "extra1",
             "extra2",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "owner_info",
     "params" : [
@@ -4650,7 +4645,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "owner_info",
             "",  // Note: very few values are detected as bad!
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "owner_info",
     "params" : [
@@ -4668,7 +4663,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "owner_info: invalid ledger selection.",
         __LINE__,
         {"owner_info", "rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh", "no_ledger"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "owner_info",
     "params" : [
@@ -4686,7 +4681,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "owner_info: invalid ledger selection.",
         __LINE__,
         {"owner_info", "rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh", "no_ledger"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "owner_info",
     "params" : [
@@ -4707,12 +4702,12 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         {
             "peers",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "peers",
     "params" : [
        {
-         "api_version" : %API_VER%,
+         "api_version" : %API_VER%
        }
     ]
     })",
@@ -4721,7 +4716,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "peers: too many arguments.",
         __LINE__,
         {"peers", "extra"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "peers",
     "params" : [
@@ -4740,7 +4735,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "peer_reservations_add: minimal.",
         __LINE__,
         {"peer_reservations_add", "public_key_string"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "peer_reservations_add",
     "params" : [
@@ -4755,7 +4750,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "peer_reservations_add: with description.",
         __LINE__,
         {"peer_reservations_add", "public_key_string", "public_key_description"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "peer_reservations_add",
     "params" : [
@@ -4771,7 +4766,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "peer_reservations_add: too few arguments.",
         __LINE__,
         {"peer_reservations_add"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "peer_reservations_add",
     "params" : [
@@ -4787,7 +4782,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "peer_reservations_add: too many arguments.",
         __LINE__,
         {"peer_reservations_add", "public_key_string", "public_key_description", "spare"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "peer_reservations_add",
     "params" : [
@@ -4806,7 +4801,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "peer_reservations_del: minimal.",
         __LINE__,
         {"peer_reservations_del", "public_key_string"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "peer_reservations_del",
     "params" : [
@@ -4821,7 +4816,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "peer_reservations_del: too few arguments.",
         __LINE__,
         {"peer_reservations_del"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "peer_reservations_del",
     "params" : [
@@ -4837,7 +4832,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "peer_reservations_del: too many arguments.",
         __LINE__,
         {"peer_reservations_del", "public_key_string", "public_key_description", "spare"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "peer_reservations_del",
     "params" : [
@@ -4858,12 +4853,12 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         {
             "ping",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "ping",
     "params" : [
        {
-         "api_version" : %API_VER%,
+         "api_version" : %API_VER%
        }
     ]
     })",
@@ -4872,7 +4867,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "ping: too many arguments.",
         __LINE__,
         {"ping", "extra"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "ping",
     "params" : [
@@ -4893,12 +4888,12 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         {
             "print",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "print",
     "params" : [
        {
-         "api_version" : %API_VER%,
+         "api_version" : %API_VER%
        }
     ]
     })",
@@ -4908,7 +4903,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "print: extra argument.",
         __LINE__,
         {"print", "extra"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "print",
     "params" : [
@@ -4923,7 +4918,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "print: too many arguments.",
         __LINE__,
         {"print", "extra1", "extra2"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "print",
     "params" : [
@@ -4944,12 +4939,12 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         {
             "random",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "random",
     "params" : [
       {
-         "api_version" : %API_VER%,
+         "api_version" : %API_VER%
       }
     ]
     })",
@@ -4958,7 +4953,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "random: too many arguments.",
         __LINE__,
         {"random", "extra"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "random",
     "params" : [
@@ -4980,7 +4975,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "ripple_path_find",
             R"({"json_argument":true})",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "ripple_path_find",
     "params" : [
@@ -4995,7 +4990,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "ripple_path_find: ledger index.",
         __LINE__,
         {"ripple_path_find", R"({"json_argument":true})", "4294967295"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "ripple_path_find",
     "params" : [
@@ -5011,7 +5006,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "ripple_path_find: text ledger index.",
         __LINE__,
         {"ripple_path_find", R"({"json_argument":true})", "closed"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "ripple_path_find",
     "params" : [
@@ -5031,7 +5026,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             R"({"json_argument":true})",
             "0123456789ABCDEFGHIJKLMNOPQRSTUV0123456789ABCDEFGHIJKLMNOPQRSTUV",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "ripple_path_find",
     "params" : [
@@ -5050,7 +5045,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         {
             "ripple_path_find",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "ripple_path_find",
     "params" : [
@@ -5066,7 +5061,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "ripple_path_find: too many arguments.",
         __LINE__,
         {"ripple_path_find", R"({"json_argument":true})", "current", "extra"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "ripple_path_find",
     "params" : [
@@ -5085,7 +5080,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "ripple_path_find",
             R"({"json_argument":true,})",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "ripple_path_find",
     "params" : [
@@ -5101,7 +5096,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "ripple_path_find: ledger index too small.",
         __LINE__,
         {"ripple_path_find", R"({"json_argument":true})", "-1"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "ripple_path_find",
     "params" : [
@@ -5117,7 +5112,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "ripple_path_find: ledger index too big.",
         __LINE__,
         {"ripple_path_find", R"({"json_argument":true})", "4294967296"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "ripple_path_find",
     "params" : [
@@ -5133,7 +5128,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "ripple_path_find: invalid text ledger index.",
         __LINE__,
         {"ripple_path_find", R"({"json_argument":true})", "cur"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "ripple_path_find",
     "params" : [
@@ -5156,7 +5151,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "my_secret",
             R"({"json_argument":true})",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "sign",
     "params" : [
@@ -5174,7 +5169,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "sign: offline.",
         __LINE__,
         {"sign", "my_secret", R"({"json_argument":true})", "offline"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "sign",
     "params" : [
@@ -5193,7 +5188,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "sign: too few arguments.",
         __LINE__,
         {"sign", "contents_of_blob"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "sign",
     "params" : [
@@ -5209,7 +5204,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "sign: offline flag with signature_target.",
         __LINE__,
         {"sign", "my_secret", R"({"json_argument":true})", "offline", "extra"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
         "method" : "sign",
         "params" : [
@@ -5237,7 +5232,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "CounterpartySignature",
             "extra",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "sign",
     "params" : [
@@ -5257,7 +5252,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "my_secret",
             R"({"json_argument":true,})",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "sign",
     "params" : [
@@ -5273,7 +5268,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "sign: misspelled offline flag interpreted as signature_target.",
         __LINE__,
         {"sign", "my_secret", R"({"json_argument":true})", "offlin"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
         "method" : "sign",
         "params" : [
@@ -5301,7 +5296,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "my_secret",
             R"({"json_argument":true})",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "sign_for",
     "params" : [
@@ -5326,7 +5321,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             R"({"json_argument":true})",
             "offline",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "sign_for",
     "params" : [
@@ -5350,7 +5345,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh",
             "my_secret",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "sign_for",
     "params" : [
@@ -5373,7 +5368,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "offline",
             "extra",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "sign_for",
     "params" : [
@@ -5394,7 +5389,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "my_secret",
             R"({"json_argument":true,})",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "sign_for",
     "params" : [
@@ -5416,7 +5411,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             R"({"json_argument":true})",
             "ofline",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "sign_for",
     "params" : [
@@ -5435,7 +5430,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "submit: blob.",
         __LINE__,
         {"submit", "the blob is unvalidated and may be any length..."},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "submit",
     "params" : [
@@ -5454,7 +5449,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "my_secret",
             R"({"json_argument":true})",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "submit",
     "params" : [
@@ -5474,7 +5469,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         {
             "submit",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "submit",
     "params" : [
@@ -5491,7 +5486,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "submit: four arguments.",
         __LINE__,
         {"submit", "my_secret", R"({"json_argument":true})", "offline"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "submit",
     "params" : [
@@ -5510,7 +5505,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "submit: offline flag with signature_target.",
         __LINE__,
         {"submit", "my_secret", R"({"json_argument":true})", "offline", "extra"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
         "method" : "submit",
         "params" : [
@@ -5538,7 +5533,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "CounterpartySignature",
             "extra",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "submit",
     "params" : [
@@ -5558,7 +5553,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "my_secret",
             R"({"json_argument":true,})",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "submit",
     "params" : [
@@ -5574,7 +5569,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "submit: misspelled offline flag interpreted as signature_target.",
         __LINE__,
         {"submit", "my_secret", R"({"json_argument":true})", "offlne"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
         "method" : "submit",
         "params" : [
@@ -5600,7 +5595,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "submit_multisigned",
             R"({"json_argument":true})",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "submit_multisigned",
     "params" : [
@@ -5619,7 +5614,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         {
             "submit_multisigned",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "submit_multisigned",
     "params" : [
@@ -5635,7 +5630,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "submit_multisigned: too many arguments.",
         __LINE__,
         {"submit_multisigned", R"({"json_argument":true})", "extra"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "submit_multisigned",
     "params" : [
@@ -5654,7 +5649,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "submit_multisigned",
             R"({"json_argument":true,})",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "submit_multisigned",
     "params" : [
@@ -5662,7 +5657,6 @@ static RPCCallTestData const kRpcCallTestArray[] = {
          "error" : "invalidParams",
          "error_code" : 31,
          "error_message" : "Invalid parameters."
-         }
       }
     ]
     })",
@@ -5676,12 +5670,12 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         {
             "server_info",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "server_info",
     "params" : [
       {
-         "api_version" : %API_VER%,
+         "api_version" : %API_VER%
       }
     ]
     })",
@@ -5690,7 +5684,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "server_info: counters.",
         __LINE__,
         {"server_info", "counters"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "server_info",
     "params" : [
@@ -5705,7 +5699,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "server_info: too many arguments.",
         __LINE__,
         {"server_info", "counters", "extra"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "server_info",
     "params" : [
@@ -5721,12 +5715,12 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "server_info: non-counters argument.",
         __LINE__,
         {"server_info", "counter"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "server_info",
     "params" : [
       {
-         "api_version" : %API_VER%,
+         "api_version" : %API_VER%
       }
     ]
     })",
@@ -5740,12 +5734,12 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         {
             "server_state",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "server_state",
     "params" : [
       {
-         "api_version" : %API_VER%,
+         "api_version" : %API_VER%
       }
     ]
     })",
@@ -5754,7 +5748,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "server_state: counters.",
         __LINE__,
         {"server_state", "counters"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "server_state",
     "params" : [
@@ -5769,7 +5763,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "server_state: too many arguments.",
         __LINE__,
         {"server_state", "counters", "extra"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "server_state",
     "params" : [
@@ -5785,12 +5779,12 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "server_state: non-counters argument.",
         __LINE__,
         {"server_state", "counter"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "server_state",
     "params" : [
       {
-         "api_version" : %API_VER%,
+         "api_version" : %API_VER%
       }
     ]
     })",
@@ -5804,12 +5798,12 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         {
             "stop",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "stop",
     "params" : [
       {
-         "api_version" : %API_VER%,
+         "api_version" : %API_VER%
       }
     ]
     })",
@@ -5818,7 +5812,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "stop: too many arguments.",
         __LINE__,
         {"stop", "extra"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "stop",
     "params" : [
@@ -5841,7 +5835,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "0123456789ABCDEFGHIJKLMNOPQRSTUV0123456789ABCDEFGHIJKLMNOPQRSTUV",
             "4294967295",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "transaction_entry",
     "params" : [
@@ -5861,7 +5855,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "0123456789ABCDEFGHIJKLMNOPQRSTUV0123456789ABCDEFGHIJKLMNOPQRSTUV",
             "current",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "transaction_entry",
     "params" : [
@@ -5881,7 +5875,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "0123456789ABCDEFGHIJKLMNOPQRSTUV0123456789ABCDEFGHIJKLMNOPQRSTUV",
             "VUTSRQPONMLKJIHGFEDCBA9876543210VUTSRQPONMLKJIHGFEDCBA9876543210",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "transaction_entry",
     "params" : [
@@ -5900,7 +5894,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "transaction_entry",
             "0123456789ABCDEFGHIJKLMNOPQRSTUV0123456789ABCDEFGHIJKLMNOPQRSTUV",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "transaction_entry",
     "params" : [
@@ -5921,7 +5915,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "validated",
             "extra",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "transaction_entry",
     "params" : [
@@ -5941,7 +5935,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "123456789ABCDEFGHIJKLMNOPQRSTUV0123456789ABCDEFGHIJKLMNOPQRSTUV",
             "validated",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "transaction_entry",
     "params" : [
@@ -5961,7 +5955,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "0123456789ABCDEFGHIJKLMNOPQRSTUV0123456789ABCDEFGHIJKLMNOPQRSTUVW",
             "validated",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "transaction_entry",
     "params" : [
@@ -5981,7 +5975,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "0123456789ABCDEFGHIJKLMNOPQRSTUV0123456789ABCDEFGHIJKLMNOPQRSTUV",
             "0",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "transaction_entry",
     "params" : [
@@ -6001,7 +5995,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "0123456789ABCDEFGHIJKLMNOPQRSTUV0123456789ABCDEFGHIJKLMNOPQRSTUV",
             "4294967296",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "transaction_entry",
     "params" : [
@@ -6021,7 +6015,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "0123456789ABCDEFGHIJKLMNOPQRSTUV0123456789ABCDEFGHIJKLMNOPQRSTUV",
             "VUTSRQPONMLKJIHGFEDCBA9876543210VUTSRQPONMLKJIHGFEDCBA987654321",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "transaction_entry",
     "params" : [
@@ -6041,7 +6035,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
             "0123456789ABCDEFGHIJKLMNOPQRSTUV0123456789ABCDEFGHIJKLMNOPQRSTUV",
             "VUTSRQPONMLKJIHGFEDCBA9876543210VUTSRQPONMLKJIHGFEDCBA9876543210Z",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "transaction_entry",
     "params" : [
@@ -6060,7 +6054,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "tx: ctid. minimal",
         __LINE__,
         {"tx", "FFFFFFFFFFFFFFFF", "1", "2"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "tx",
     "params" : [
@@ -6077,7 +6071,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "tx: ctid. binary",
         __LINE__,
         {"tx", "FFFFFFFFFFFFFFFF", "binary", "1", "2"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "tx",
     "params" : [
@@ -6095,7 +6089,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "tx: minimal.",
         __LINE__,
         {"tx", "transaction_hash_is_not_validated"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "tx",
     "params" : [
@@ -6110,7 +6104,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "tx: binary.",
         __LINE__,
         {"tx", "transaction_hash_is_not_validated", "binary"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "tx",
     "params" : [
@@ -6128,7 +6122,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         {
             "tx",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "tx",
     "params" : [
@@ -6144,7 +6138,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "tx: too many arguments.",
         __LINE__,
         {"tx", "transaction_hash_is_not_validated", "binary", "1", "2", "extra"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "tx",
     "params" : [
@@ -6160,7 +6154,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "tx: invalid final argument is apparently ignored.",
         __LINE__,
         {"tx", "transaction_hash_is_not_validated", "bin"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "tx",
     "params" : [
@@ -6178,7 +6172,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "tx_history: minimal.",
         __LINE__,
         {"tx_history", "0"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "tx_history",
     "params" : [
@@ -6195,7 +6189,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         {
             "tx_history",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "tx_history",
     "params" : [
@@ -6211,7 +6205,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "tx_history: too many arguments.",
         __LINE__,
         {"tx_history", "0", "1"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "tx_history",
     "params" : [
@@ -6228,7 +6222,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "tx_history: start too small.",
         __LINE__,
         {"tx_history", "-1"},
-        RPCCallTestData::Exception::BadCast,
+        RPCCallTestData::Exception::Yes,
         R"()",
     },
     {
@@ -6236,7 +6230,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "tx_history: start too big.",
         __LINE__,
         {"tx_history", "4294967296"},
-        RPCCallTestData::Exception::BadCast,
+        RPCCallTestData::Exception::Yes,
         R"()",
     },
     {
@@ -6244,7 +6238,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "tx_history: start not integer.",
         __LINE__,
         {"tx_history", "beginning"},
-        RPCCallTestData::Exception::BadCast,
+        RPCCallTestData::Exception::Yes,
         R"()",
     },
 
@@ -6256,12 +6250,12 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         {
             "unl_list",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "unl_list",
     "params" : [
       {
-         "api_version" : %API_VER%,
+         "api_version" : %API_VER%
       }
     ]
     })",
@@ -6270,7 +6264,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "unl_list: too many arguments.",
         __LINE__,
         {"unl_list", "extra"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "unl_list",
     "params" : [
@@ -6291,12 +6285,12 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         {
             "validation_create",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "validation_create",
     "params" : [
       {
-         "api_version" : %API_VER%,
+         "api_version" : %API_VER%
       }
     ]
     })",
@@ -6305,7 +6299,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "validation_create: with secret.",
         __LINE__,
         {"validation_create", "the form of the secret is not validated"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "validation_create",
     "params" : [
@@ -6320,7 +6314,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "validation_create: too many arguments.",
         __LINE__,
         {"validation_create", "the form of the secret is not validated", "extra"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "validation_create",
     "params" : [
@@ -6341,12 +6335,12 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         {
             "version",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "version",
     "params" : [
       {
-         "api_version" : %API_VER%,
+         "api_version" : %API_VER%
       }
     ]
     })",
@@ -6355,7 +6349,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "version: too many arguments.",
         __LINE__,
         {"version", "extra"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "version",
     "params" : [
@@ -6376,12 +6370,12 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         {
             "wallet_propose",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "wallet_propose",
     "params" : [
       {
-         "api_version" : %API_VER%,
+         "api_version" : %API_VER%
       }
     ]
     })",
@@ -6390,7 +6384,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "wallet_propose: with passphrase.",
         __LINE__,
         {"wallet_propose", "the form of the passphrase is not validated"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "wallet_propose",
     "params" : [
@@ -6405,7 +6399,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "wallet_propose: too many arguments.",
         __LINE__,
         {"wallet_propose", "the form of the passphrase is not validated", "extra"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "wallet_propose",
     "params" : [
@@ -6424,7 +6418,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "internal: minimal.",
         __LINE__,
         {"internal", "command_name"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "internal",
     "params" : [
@@ -6440,7 +6434,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "internal: with parameters.",
         __LINE__,
         {"internal", "command_name", "string_arg", "1", "-1", "4294967296", "3.14159"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "internal",
     "params" : [
@@ -6458,7 +6452,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         {
             "internal",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "internal",
     "params" : [
@@ -6479,7 +6473,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         {
             "path_find",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "path_find",
     "params" : [
@@ -6495,7 +6489,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "path_find: with arguments.",
         __LINE__,
         {"path_find", "string_arg", "1", "-1", "4294967296", "3.14159"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "path_find",
     "params" : [
@@ -6516,7 +6510,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         {
             "subscribe",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "subscribe",
     "params" : [
@@ -6532,7 +6526,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "subscribe: with arguments.",
         __LINE__,
         {"subscribe", "string_arg", "1", "-1", "4294967296", "3.14159"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "subscribe",
     "params" : [
@@ -6553,7 +6547,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         {
             "unsubscribe",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "unsubscribe",
     "params" : [
@@ -6569,7 +6563,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "unsubscribe: with arguments.",
         __LINE__,
         {"unsubscribe", "string_arg", "1", "-1", "4294967296", "3.14159"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "unsubscribe",
     "params" : [
@@ -6590,12 +6584,12 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         {
             "unknown_command",
         },
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "unknown_command",
     "params" : [
       {
-         "api_version" : %API_VER%,
+         "api_version" : %API_VER%
       }
     ]
     })",
@@ -6604,7 +6598,7 @@ static RPCCallTestData const kRpcCallTestArray[] = {
         "unknown_command: with arguments.",
         __LINE__,
         {"unknown_command", "string_arg", "1", "-1", "4294967296", "3.14159"},
-        RPCCallTestData::Exception::NoException,
+        RPCCallTestData::Exception::No,
         R"({
     "method" : "unknown_command",
     "params" : [
@@ -6671,9 +6665,9 @@ public:
             {
                 got = jtx::cmdToJSONRPC(args, env.journal, apiVersion);
             }
-            catch (std::bad_cast const&)
+            catch (std::exception const&)
             {
-                if ((rpcCallTest.throwsWhat == RPCCallTestData::Exception::BadCast) &&
+                if ((rpcCallTest.throwsWhat == RPCCallTestData::Exception::Yes) &&
                     (std::strlen(expVersioned) == 0))
                 {
                     pass();
@@ -6687,7 +6681,12 @@ public:
             }
 
             json::Value exp;
-            json::Reader{}.parse(updateAPIVersionString(expVersioned, apiVersion), exp);
+            if (std::strlen(expVersioned) != 0)
+            {
+                BEAST_EXPECTS(
+                    json::load(updateAPIVersionString(expVersioned, apiVersion), exp),
+                    rpcCallTest.description);
+            }
 
             // Lambda to remove the "params[0u]:error_code" field if present.
             // Error codes are not expected to be stable between releases.
@@ -6702,7 +6701,7 @@ public:
             rmErrorCode(exp);
 
             // Pass if we didn't expect a throw and we got what we expected.
-            if ((rpcCallTest.throwsWhat == RPCCallTestData::Exception::NoException) && (got == exp))
+            if ((rpcCallTest.throwsWhat == RPCCallTestData::Exception::No) && (got == exp))
             {
                 pass();
             }
