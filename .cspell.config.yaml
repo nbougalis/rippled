@@ -394,5 +394,6 @@ words:
   - zstdio
   - CGNAT
   - ungated
-  - xoroshiro
   - Futex
+  - xoroshiro
+  - memoizer
