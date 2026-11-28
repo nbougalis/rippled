@@ -495,3 +495,4 @@ words:
   - CGNAT
   - ungated
   - xoroshiro
+  - memoizer
