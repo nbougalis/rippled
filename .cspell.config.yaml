@@ -396,3 +396,4 @@ words:
   - ungated
   - Futex
   - xoroshiro
+  - memoizer
