@@ -19,6 +19,8 @@
 
 namespace xrpl {
 
+class SweepPool;
+
 // VFALCO TODO Rename to OldLedgers ?
 
 /**
@@ -69,16 +71,18 @@ public:
 
     /**
      * Remove stale cache entries
+     *
+     * @param pool The threads that help walk the caches.
      */
     void
-    sweep()
+    sweep(SweepPool& pool)
     {
         auto* const byHash = [this] {
             auto lockedMaps = ledgerMaps_.lock();
             return lockedMaps->byHash.get();
         }();
-        byHash->sweep();
-        consensusValidated_.sweep();
+        byHash->sweep(pool);
+        consensusValidated_.sweep(pool);
     }
 
     /**

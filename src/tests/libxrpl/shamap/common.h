@@ -97,10 +97,10 @@ public:
     }
 
     void
-    sweep() override
+    sweep(SweepPool& pool) override
     {
-        fbCache_->sweep();
-        tnCache_->sweep();
+        fbCache_->sweep(pool);
+        tnCache_->sweep(pool);
     }
 
     /**

@@ -133,7 +133,7 @@ DatabaseRotatingImp::store(NodeObjectType type, Blob&& data, UInt256 const& hash
 }
 
 void
-DatabaseRotatingImp::sweep()
+DatabaseRotatingImp::sweep(SweepPool&)
 {
     // Nothing to do.
 }

@@ -44,10 +44,10 @@ NodeFamily::NodeFamily(Application& app, CollectorManager& cm)
 }
 
 void
-NodeFamily::sweep()
+NodeFamily::sweep(SweepPool& pool)
 {
-    fbCache_->sweep();
-    tnCache_->sweep();
+    fbCache_->sweep(pool);
+    tnCache_->sweep(pool);
 }
 
 void

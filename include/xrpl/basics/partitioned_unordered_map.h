@@ -3,16 +3,17 @@
 #include <xrpl/beast/hash/uhash.h>
 #include <xrpl/beast/utility/instrumentation.h>
 
+#include <array>
+#include <bit>
 #include <cstddef>
 #include <functional>
 #include <iterator>
 #include <memory>
-#include <optional>
 #include <string>
-#include <thread>
+#include <tuple>
+#include <type_traits>
 #include <unordered_map>
 #include <utility>
-#include <vector>
 
 namespace xrpl {
 
@@ -30,22 +31,34 @@ extract(std::string const& key)
     return ::beast::Uhash<>{}(key);
 }
 
+/**
+ * An unordered map split into a fixed number of independent partitions.
+ *
+ * A key always lands in the same partition, chosen from the low bits of
+ * `extract(key)`. Each partition is a separate `std::unordered_map`, so a
+ * caller that already holds whatever lock protects the container can hand
+ * distinct partitions to distinct threads (see partition()).
+ *
+ * @tparam N The number of partitions. Must be a power of two, so that the
+ *         partition is selected with a mask. It is a property of the type
+ *         and does not depend on the machine the code runs on.
+ */
 template <
+    std::size_t N,
     typename Key,
     typename Value,
     typename Hash,
     typename Pred = std::equal_to<Key>,
     typename Alloc = std::allocator<std::pair<Key const, Value>>>
+    requires(std::has_single_bit(N))
 class PartitionedUnorderedMap
 {
-    std::size_t partitions_;
-
 public:
     using key_type = Key;
     using mapped_type = Value;
     using value_type = std::pair<Key const, mapped_type>;
     using size_type = std::size_t;
-    using difference_type = std::size_t;
+    using difference_type = std::ptrdiff_t;
     using hasher = Hash;
     using key_equal = Pred;
     using allocator_type = Alloc;
@@ -54,206 +67,205 @@ public:
     using pointer = value_type*;
     using const_pointer = value_type const*;
     using MapType = std::unordered_map<key_type, mapped_type, hasher, key_equal, allocator_type>;
-    using PartitionMapType = std::vector<MapType>;
+    using PartitionMapType = std::array<MapType, N>;
 
-    struct Iterator
+    /**
+     * A forward iterator over every element of every partition.
+     *
+     * It is a position in two levels: a partition, and an element within
+     * that partition. A valid iterator never rests at the end of a
+     * partition; it moves on to the first element of the next partition
+     * that has one. The end iterator is the position past the last
+     * partition.
+     *
+     * @tparam IsConst Whether the iterator gives read-only access. A
+     *         mutable iterator converts to a const one, not the reverse.
+     */
+    template <bool IsConst>
+    class BasicIterator
     {
+        // Picks the first type for a mutable iterator, the second for a const one.
+        template <class Mutable, class Const>
+        using Select = std::conditional_t<IsConst, Const, Mutable>;
+
+        using Partitions = Select<PartitionMapType, PartitionMapType const>;
+        using OuterIterator =
+            Select<typename PartitionMapType::iterator, typename PartitionMapType::const_iterator>;
+        using InnerIterator = Select<typename MapType::iterator, typename MapType::const_iterator>;
+
+    public:
         using iterator_category = std::forward_iterator_tag;
-        PartitionMapType* map{nullptr};
-        PartitionMapType::iterator ait{};
-        MapType::iterator mit;
+        using value_type = PartitionedUnorderedMap::value_type;
+        using difference_type = PartitionedUnorderedMap::difference_type;
+        using reference =
+            Select<PartitionedUnorderedMap::reference, PartitionedUnorderedMap::const_reference>;
+        using pointer =
+            Select<PartitionedUnorderedMap::pointer, PartitionedUnorderedMap::const_pointer>;
 
-        Iterator() = default;
+        BasicIterator() = default;
 
-        Iterator(PartitionMapType* m) : map(m)
+        /**
+         * Converts a mutable iterator to a const one.
+         */
+        template <bool OtherIsConst>
+            requires(IsConst && !OtherIsConst)
+        BasicIterator(BasicIterator<OtherIsConst> const& other)
+            : map_(other.map_), ait_(other.ait_), mit_(other.mit_)
         {
         }
 
         reference
         operator*() const
         {
-            return *mit;
+            return *mit_;
         }
 
         pointer
         operator->() const
         {
-            return &(*mit);
-        }
-
-        void
-        inc()
-        {
-            ++mit;
-            while (mit == ait->end())
-            {
-                ++ait;
-                if (ait == map->end())
-                    return;
-                mit = ait->begin();
-            }
+            return std::addressof(*mit_);
         }
 
         // ++it
-        Iterator&
+        BasicIterator&
         operator++()
         {
-            inc();
+            ++mit_;
+            settle();
             return *this;
         }
 
         // it++
-        Iterator
+        BasicIterator
         operator++(int)
         {
-            Iterator tmp(*this);
-            inc();
+            BasicIterator tmp(*this);
+            ++*this;
             return tmp;
         }
 
         friend bool
-        operator==(Iterator const& lhs, Iterator const& rhs)
+        operator==(BasicIterator const& lhs, BasicIterator const& rhs)
         {
-            return lhs.map == rhs.map && lhs.ait == rhs.ait && lhs.mit == rhs.mit;
+            return lhs.map_ == rhs.map_ && lhs.ait_ == rhs.ait_ && lhs.mit_ == rhs.mit_;
         }
-    };
 
-    struct ConstIterator
-    {
-        using iterator_category = std::forward_iterator_tag;
+    private:
+        friend class PartitionedUnorderedMap;
 
-        PartitionMapType* map{nullptr};
-        PartitionMapType::iterator ait{};
-        MapType::iterator mit;
+        template <bool>
+        friend class BasicIterator;
 
-        ConstIterator() = default;
-
-        ConstIterator(PartitionMapType* m) : map(m)
+        BasicIterator(Partitions* map, OuterIterator ait, InnerIterator mit)
+            : map_(map), ait_(ait), mit_(mit)
         {
         }
 
-        ConstIterator(Iterator const& orig) : map(orig.map), ait(orig.ait), mit(orig.mit)
-        {
-        }
-
-        const_reference
-        operator*() const
-        {
-            return *mit;
-        }
-
-        const_pointer
-        operator->() const
-        {
-            return &(*mit);
-        }
-
+        /**
+         * If this rests at the end of a partition, move to the first element
+         * of the next partition that has one.
+         *
+         * When there is none, the result is the end iterator: past the last
+         * partition, with the element position left at the end of that last
+         * partition, which is how end() is represented.
+         */
         void
-        inc()
+        settle()
         {
-            ++mit;
-            while (mit == ait->end())
+            while (mit_ == ait_->end())
             {
-                ++ait;
-                if (ait == map->end())
+                if (++ait_ == map_->end())
                     return;
-                mit = ait->begin();
+                mit_ = ait_->begin();
             }
         }
 
-        // ++it
-        ConstIterator&
-        operator++()
-        {
-            inc();
-            return *this;
-        }
-
-        // it++
-        ConstIterator
-        operator++(int)
-        {
-            ConstIterator tmp(*this);
-            inc();
-            return tmp;
-        }
-
-        friend bool
-        operator==(ConstIterator const& lhs, ConstIterator const& rhs)
-        {
-            return lhs.map == rhs.map && lhs.ait == rhs.ait && lhs.mit == rhs.mit;
-        }
+        Partitions* map_{nullptr};
+        OuterIterator ait_{};
+        InnerIterator mit_{};
     };
+
+    using Iterator = BasicIterator<false>;
+    using ConstIterator = BasicIterator<true>;
 
 private:
-    std::size_t
-    partitioner(Key const& key) const
+    static std::size_t
+    partitioner(Key const& key)
     {
-        return extract(key) % partitions_;
+        return extract(key) & (N - 1);
     }
 
-    template <class T>
-    static void
-    end(T& it)
+    // The three helpers below serve both the const and the mutable overloads:
+    // the constness of `Partitions` selects the iterator type.
+
+    template <class Partitions>
+    static BasicIterator<std::is_const_v<Partitions>>
+    beginOf(Partitions& partitions)
     {
-        it.ait = it.map->end();
-        it.mit = it.map->back().end();
+        BasicIterator<std::is_const_v<Partitions>> it(
+            &partitions, partitions.begin(), partitions.front().begin());
+        it.settle();
+        return it;
     }
 
-    template <class T>
-    static void
-    begin(T& it)
+    template <class Partitions>
+    static BasicIterator<std::is_const_v<Partitions>>
+    endOf(Partitions& partitions)
     {
-        for (it.ait = it.map->begin(); it.ait != it.map->end(); ++it.ait)
-        {
-            if (it.ait->begin() == it.ait->end())
-                continue;
-            it.mit = it.ait->begin();
-            return;
-        }
-        end(it);
+        return {&partitions, partitions.end(), partitions.back().end()};
+    }
+
+    template <class Partitions>
+    static BasicIterator<std::is_const_v<Partitions>>
+    findIn(Partitions& partitions, key_type const& key)
+    {
+        auto const ait = partitions.begin() + partitioner(key);
+        auto const mit = ait->find(key);
+        if (mit == ait->end())
+            return endOf(partitions);
+        return {&partitions, ait, mit};
     }
 
 public:
-    PartitionedUnorderedMap(std::optional<std::size_t> partitions = std::nullopt)
-        // Set partitions to the number of hardware threads if the parameter
-        // is either empty or set to 0.
-        : partitions_(
-              partitions && (*partitions != 0u) ? *partitions : std::thread::hardware_concurrency())
+    PartitionedUnorderedMap() = default;
+
+    /**
+     * @return The number of partitions.
+     */
+    [[nodiscard]] static constexpr std::size_t
+    partitions() noexcept
     {
-        map_.resize(partitions_);
-        XRPL_ASSERT(
-            partitions_,
-            "xrpl::PartitionedUnorderedMap::PartitionedUnorderedMap : "
-            "nonzero partitions");
+        return N;
     }
 
-    std::size_t
-    partitions() const
+    /**
+     * Direct access to one partition.
+     *
+     * Distinct partitions share no state, so different threads may each
+     * work on a different partition at the same time. Nothing here locks:
+     * the caller is responsible for excluding every other use of the
+     * container while that happens.
+     *
+     * @param index The partition, in the range [0, partitions()).
+     * @return The map holding every key that selects this partition.
+     */
+    [[nodiscard]] MapType&
+    partition(std::size_t index)
     {
-        return partitions_;
-    }
-
-    PartitionMapType&
-    map()
-    {
-        return map_;
+        XRPL_ASSERT(index < N, "xrpl::PartitionedUnorderedMap::partition : valid index");
+        return map_[index];
     }
 
     Iterator
     begin()
     {
-        Iterator it(&map_);
-        begin(it);
-        return it;
+        return beginOf(map_);
     }
 
     ConstIterator
     cbegin() const
     {
-        ConstIterator it(&map_);
-        begin(it);
-        return it;
+        return beginOf(map_);
     }
 
     ConstIterator
@@ -265,17 +277,13 @@ public:
     Iterator
     end()
     {
-        Iterator it(&map_);
-        end(it);
-        return it;
+        return endOf(map_);
     }
 
     ConstIterator
     cend() const
     {
-        ConstIterator it(&map_);
-        end(it);
-        return it;
+        return endOf(map_);
     }
 
     ConstIterator
@@ -284,32 +292,16 @@ public:
         return cend();
     }
 
-private:
-    template <class T>
-    void
-    find(key_type const& key, T& it) const
-    {
-        it.ait = it.map->begin() + partitioner(key);
-        it.mit = it.ait->find(key);
-        if (it.mit == it.ait->end())
-            end(it);
-    }
-
-public:
     Iterator
     find(key_type const& key)
     {
-        Iterator it(&map_);
-        find(key, it);
-        return it;
+        return findIn(map_, key);
     }
 
     ConstIterator
     find(key_type const& key) const
     {
-        ConstIterator it(&map_);
-        find(key, it);
-        return it;
+        return findIn(map_, key);
     }
 
     template <class T, class U>
@@ -317,23 +309,19 @@ public:
     emplace(std::piecewise_construct_t const&, T&& keyTuple, U&& valueTuple)
     {
         auto const& key = std::get<0>(keyTuple);
-        Iterator it(&map_);
-        it.ait = it.map->begin() + partitioner(key);
-        auto [eit, inserted] = it.ait->emplace(
+        auto const ait = map_.begin() + partitioner(key);
+        auto [mit, inserted] = ait->emplace(
             std::piecewise_construct, std::forward<T>(keyTuple), std::forward<U>(valueTuple));
-        it.mit = eit;
-        return {it, inserted};
+        return {Iterator(&map_, ait, mit), inserted};
     }
 
     template <class T, class U>
     std::pair<Iterator, bool>
     emplace(T&& key, U&& val)
     {
-        Iterator it(&map_);
-        it.ait = it.map->begin() + partitioner(key);
-        auto [eit, inserted] = it.ait->emplace(std::forward<T>(key), std::forward<U>(val));
-        it.mit = eit;
-        return {it, inserted};
+        auto const ait = map_.begin() + partitioner(key);
+        auto [mit, inserted] = ait->emplace(std::forward<T>(key), std::forward<U>(val));
+        return {Iterator(&map_, ait, mit), inserted};
     }
 
     void
@@ -346,18 +334,12 @@ public:
     Iterator
     erase(ConstIterator position)
     {
-        Iterator it(&map_);
-        it.ait = position.ait;
-        it.mit = position.ait->erase(position.mit);
+        // The const iterator only says where the element is. The container
+        // is not const here, so the same position is reached through it.
+        auto const ait = map_.begin() + (position.ait_ - map_.cbegin());
 
-        while (it.mit == it.ait->end())
-        {
-            ++it.ait;
-            if (it.ait == it.map->end())
-                break;
-            it.mit = it.ait->begin();
-        }
-
+        Iterator it(&map_, ait, ait->erase(position.mit_));
+        it.settle();
         return it;
     }
 
@@ -377,7 +359,7 @@ public:
     }
 
 private:
-    mutable PartitionMapType map_{};
+    PartitionMapType map_{};
 };
 
 }  // namespace xrpl

@@ -51,10 +51,10 @@ DatabaseNodeImp::asyncFetch(
 }
 
 void
-DatabaseNodeImp::sweep()
+DatabaseNodeImp::sweep(SweepPool& pool)
 {
     if (cache_)
-        cache_->sweep();
+        cache_->sweep(pool);
 }
 
 std::shared_ptr<NodeObject>
