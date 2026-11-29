@@ -50,7 +50,7 @@ class BenchFamily : public Family
 
 public:
     BenchFamily()
-        : fbCache_(std::make_shared<FullBelowCache>("bench full below", clock_, kJournal))
+        : fbCache_(std::make_shared<FullBelowCache>("bench full below", clock_))
         , tnCache_(
               std::make_shared<TreeNodeCache>(
                   "bench tree nodes",

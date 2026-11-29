@@ -100,7 +100,6 @@
 #include <xrpl/server/NetworkOPs.h>
 #include <xrpl/server/Wallet.h>
 #include <xrpl/server/detail/ServerImpl.h>
-#include <xrpl/shamap/FullBelowCache.h>
 #include <xrpl/shamap/SHAMap.h>
 #include <xrpl/shamap/SHAMapMissingNode.h>
 #include <xrpl/shamap/TreeNodeCache.h>
@@ -997,20 +996,12 @@ public:
         //         have listeners register for "onSweep ()" notification.
 
         {
-            std::shared_ptr<FullBelowCache const> const fullBelowCache =
-                nodeFamily_.getFullBelowCache();
-
             std::shared_ptr<TreeNodeCache const> const treeNodeCache =
                 nodeFamily_.getTreeNodeCache();
 
-            std::size_t const oldFullBelowSize = fullBelowCache->size();
             std::size_t const oldTreeNodeSize = treeNodeCache->size();
 
             nodeFamily_.sweep(sweepPool_);
-
-            JLOG(journal_.debug())
-                << "NodeFamily::FullBelowCache sweep.  Size before: " << oldFullBelowSize
-                << "; size after: " << fullBelowCache->size();
 
             JLOG(journal_.debug())
                 << "NodeFamily::TreeNodeCache sweep.  Size before: " << oldTreeNodeSize
