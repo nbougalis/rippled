@@ -68,7 +68,7 @@ public:
     sync() override;
 
     void
-    sweep() override;
+    sweep(SweepPool& pool) override;
 
     void
     setRotationInFlight(bool inFlight) override;

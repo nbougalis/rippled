@@ -21,6 +21,7 @@ namespace xrpl {
 
 class Application;
 class STTx;
+class SweepPool;
 
 // Tracks all transactions in memory
 
@@ -68,7 +69,7 @@ public:
     canonicalize(std::shared_ptr<Transaction>* pTransaction);
 
     void
-    sweep();
+    sweep(SweepPool& pool);
 
     TaggedCache<UInt256, Transaction>&
     getCache();

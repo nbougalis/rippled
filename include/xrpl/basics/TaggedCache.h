@@ -11,7 +11,6 @@
 #include <xrpl/beast/insight/NullCollector.h>
 #include <xrpl/beast/utility/Journal.h>
 
-#include <atomic>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -19,11 +18,12 @@
 #include <memory>
 #include <mutex>
 #include <string>
-#include <thread>
 #include <type_traits>
 #include <vector>
 
 namespace xrpl {
+
+class SweepPool;
 
 namespace detail {
 
@@ -127,6 +127,38 @@ public:
 
     using SweptPointersVector = std::vector<SharedWeakUnionPointerType>;
 
+    /**
+     * The number of partitions the underlying map is split into.
+     *
+     * A sweep hands whole partitions to the threads taking part, so this is
+     * the granularity of that work. It is a constant so that the layout of a
+     * cache does not depend on the machine it runs on.
+     */
+    static constexpr std::size_t kPartitions = 16;
+
+    /**
+     * The number of entries below which a sweep stays on the calling thread.
+     *
+     * Walking a cache this small takes about as long as waking the pool.
+     */
+    static constexpr std::size_t kSweepParallelThreshold = 10'000;
+
+    /**
+     * Remove expired entries.
+     *
+     * The cache lock is held for the whole walk. To shorten that, the
+     * partitions are divided among the threads of `pool` and the calling
+     * thread, unless the cache holds fewer than kSweepParallelThreshold
+     * entries, in which case the pool is left alone.
+     *
+     * @param pool The threads that help with the walk.
+     */
+    void
+    sweep(SweepPool& pool);
+
+    /**
+     * Remove expired entries, using only the calling thread.
+     */
     void
     sweep();
 
@@ -397,23 +429,40 @@ private:
 
     using Entry = std::conditional_t<IsKeyCache, KeyOnlyEntry, ValueEntry>;
 
-    using KeyOnlyCacheType = HardenedPartitionedHashMap<key_type, KeyOnlyEntry, Hash, KeyEqual>;
+    using KeyOnlyCacheType =
+        HardenedPartitionedHashMap<kPartitions, key_type, KeyOnlyEntry, Hash, KeyEqual>;
 
-    using KeyValueCacheType = HardenedPartitionedHashMap<key_type, ValueEntry, Hash, KeyEqual>;
+    using KeyValueCacheType =
+        HardenedPartitionedHashMap<kPartitions, key_type, ValueEntry, Hash, KeyEqual>;
 
-    using CacheType = HardenedPartitionedHashMap<key_type, Entry, Hash, KeyEqual>;
+    using CacheType = HardenedPartitionedHashMap<kPartitions, key_type, Entry, Hash, KeyEqual>;
 
-    [[nodiscard]] std::thread
+    /**
+     * Sweep one partition of a value cache on the calling thread.
+     *
+     * The caller holds the cache lock. Several threads may each be inside
+     * this function for a different partition, so it touches nothing but
+     * its arguments.
+     *
+     * @param whenExpire Strongly held entries whose last access is not after
+     *        this time leave the cache.
+     * @param now The current time.
+     * @param partition The partition to sweep.
+     * @param stuffToSweep Receives the pointers of erased entries, so that
+     *        the caller can destroy them after releasing the lock.
+     * @return The number of entries that left the cache, including those
+     *         that remain in the map as weak pointers.
+     */
+    [[nodiscard]] int
     sweepHelper(
         ClockType::time_point const& whenExpire,
         [[maybe_unused]] ClockType::time_point const& now,
         KeyValueCacheType::MapType& partition,
         SweptPointersVector& stuffToSweep,
-        std::atomic<int>& allRemovals,
-        std::scoped_lock<std::recursive_mutex> const&);
+        std::scoped_lock<Mutex> const&);
 
     /**
-     * Sweep one partition of a key-only cache on its own thread.
+     * Sweep one partition of a key-only cache on the calling thread.
      *
      * Every expired entry is erased and counted, so getCacheSize() tracks the
      * map size as it does for a value cache.
@@ -423,17 +472,24 @@ private:
      * @param now The current time. An entry stamped later than this is
      *        clamped to it.
      * @param partition The partition to sweep.
-     * @param allRemovals Receives the number of entries erased.
-     * @return The worker thread, which the caller joins under the lock.
+     * @return The number of entries erased.
      */
-    [[nodiscard]] std::thread
+    [[nodiscard]] int
     sweepHelper(
         ClockType::time_point const& whenExpire,
         ClockType::time_point const& now,
         KeyOnlyCacheType::MapType& partition,
         SweptPointersVector&,
-        std::atomic<int>& allRemovals,
-        std::scoped_lock<std::recursive_mutex> const&);
+        std::scoped_lock<Mutex> const&);
+
+    /**
+     * The body of both sweep() overloads.
+     *
+     * @param pool The threads to share the walk with, or null to stay on the
+     *        calling thread.
+     */
+    void
+    sweepImpl(SweepPool* pool);
 
     beast::Journal journal_;
     ClockType& clock_;
