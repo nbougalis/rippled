@@ -88,9 +88,13 @@ public:
      * and just prior to clearing SQL databases of historical ledgers,
      * move the value forward to one past the greatest ledger being deleted.
      * This minimizes fetching of ledgers that are in the process of being
-     * deleted. Without online_delete or before online_delete is
-     * executed, this value is always the minimum value persisted in the
-     * ledger database, if any.
+     * deleted. Before online_delete has executed, this value is the
+     * minimum value persisted in the ledger database, if any.
+     *
+     * Without online_delete, this value is the minimum value persisted in
+     * the ledger database, but no further behind the validated ledger than
+     * [backfill_depth]. If [backfill_depth] does not exceed [ledger_history],
+     * this value is not set.
      *
      * @return The minimum ledger sequence to keep online based on the
      *     description above. If not set, then an unseated optional.
