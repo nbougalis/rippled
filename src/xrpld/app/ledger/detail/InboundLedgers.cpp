@@ -240,15 +240,23 @@ public:
     }
 
     /**
-     * We got some data for a ledger we are no longer acquiring Since we paid
-     * the price to receive it, we might as well stash it in case we need it.
+     * We got some data for a ledger we are no longer acquiring.
      *
      * Nodes are received in wire format and must be stashed/hashed in prefix
      * format
+     *
+     * @todo the logic here is "since we paid the price to receive it,
+     *       we might as well stash it in case we need it." While the
+     *       sentiment is appreciated, this imposes extra work and it
+     *       is not clear if it really pays off. We should instrument
+     *       this and decide what to do.
      */
     void
     gotStaleData(std::shared_ptr<protocol::TMLedgerData> packetPtr) override
     {
+        if (app_.getLedgerMaster().isFetchPackCacheFull())
+            return;
+
         try
         {
             Serializer s;
@@ -256,6 +264,8 @@ public:
             for (auto const& ledgerNode : packetPtr->nodes())
             {
                 auto const treeNode = getTreeNode(ledgerNode.nodedata());
+
+                // If one item is unparsable, don't waste time on the rest
                 if (!treeNode)
                     return;
 
@@ -265,8 +275,7 @@ public:
                 auto const bytes = s.slice();
 
                 app_.getLedgerMaster().addFetchPack(
-                    treeNode->getHash().asUInt256(),
-                    std::make_shared<Blob>(bytes.begin(), bytes.end()));
+                    treeNode->getHash().asUInt256(), Blob(bytes.begin(), bytes.end()));
             }
         }
         catch (std::exception const&)  // NOLINT(bugprone-empty-catch)

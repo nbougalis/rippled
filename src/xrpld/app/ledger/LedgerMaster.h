@@ -5,6 +5,7 @@
 #include <xrpld/app/ledger/LedgerHistory.h>
 #include <xrpld/app/ledger/LedgerHolder.h>
 #include <xrpld/app/ledger/LedgerReplay.h>
+#include <xrpld/app/ledger/detail/FetchPackCache.h>
 #include <xrpld/app/main/Application.h>
 #include <xrpld/core/TimeKeeper.h>
 
@@ -678,7 +679,7 @@ public:
      * @param data Serialized node.
      */
     void
-    addFetchPack(UInt256 const& hash, std::shared_ptr<Blob> data);
+    addFetchPack(UInt256 const& hash, Blob&& data);
 
     /**
      * Consumes one cached fetch-pack node.
@@ -712,8 +713,11 @@ public:
     /**
      * @return Number of nodes currently held in the fetch-pack cache.
      */
-    std::size_t
-    getFetchPackCacheSize() const;
+    [[nodiscard]] std::size_t
+    getFetchPackCacheSize() const noexcept;
+
+    [[nodiscard]] bool
+    isFetchPackCacheFull() const noexcept;
 
     /**
      * Whether we have ever fully validated a ledger.
@@ -1033,7 +1037,7 @@ private:
      * nodes expire about 45 seconds after arrival, sooner when over 65536 are
      * held.
      */
-    TaggedCache<UInt256, Blob> fetchPacks_;
+    FetchPackCache fetchPacks_;
 
     /**
      * Sequence of the last fetch-pack attempt, so the same one is not tried
