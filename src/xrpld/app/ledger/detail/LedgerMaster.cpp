@@ -108,6 +108,14 @@ static constexpr std::chrono::minutes kMaxLedgerAgeAcquire{1};
 static constexpr int kMaxWriteLoadAcquire{8192};
 
 /**
+ * The hard and soft caps for the fetch pack size.
+ *
+ * Exceeding the soft cap will trigger more aggressive pruning.
+ */
+static constexpr std::size_t kFetchPackCacheHardCap = 3 * 65536;
+static constexpr std::size_t kFetchPackCacheSoftCap = kFetchPackCacheHardCap * 4 / 6;
+
+/**
  * Helper function for LedgerMaster::doAdvance()
  * Return true if candidateLedger should be fetched from the network.
  *
@@ -162,11 +170,11 @@ LedgerMaster::LedgerMaster(
     , ledgerHistorySize_(app_.config().ledgerHistory)
     , ledgerFetchSize_(app_.config().getValueFor(SizedItem::LedgerFetch))
     , fetchPacks_(
-          "FetchPack",
-          65536,
+          kFetchPackCacheSoftCap,
           std::chrono::seconds{45},
-          stopwatch,
-          app_.getJournal("TaggedCache"))
+          kFetchPackCacheHardCap,
+          kFetchPackCacheBytes,
+          stopwatch)
     , stats_([this] { collectMetrics(); }, collector)
 {
 }
@@ -2068,68 +2076,37 @@ LedgerMaster::doAdvance(std::unique_lock<std::recursive_mutex>& sl)
 void
 LedgerMaster::addFetchPack(UInt256 const& hash, Slice data)
 {
-    auto const bytes{data.size()};
-    if (bytes > kFetchPackMaxNodeBytes)
+    if (data.size() > kFetchPackMaxNodeBytes)
     {
-        JLOG(journal_.debug()) << "addFetchPack: node " << hash << " of " << bytes
+        JLOG(journal_.debug()) << "addFetchPack: node " << hash << " of " << data.size()
                                << " bytes is too large to cache";
         return;
     }
 
-    // A node already cached is kept, so a copy sent again is not reserved for or copied.
-    if (fetchPacks_.touchIfExists(hash))
+    // The data is only copied if there is room for it. The check is advisory:
+    // the cache enforces its limits itself.
+    if (fetchPacks_.full())
+    {
+        JLOG(journal_.debug()) << "addFetchPack: cache full, node " << hash << " of " << data.size()
+                               << " bytes not cached";
         return;
-
-    // Reserve atomically, so nodes added at once cannot take the cache past its budget. A node
-    // that does not fit is never copied.
-    auto reserved{fetchPackBytes_.load()};
-    do
-    {
-        if (reserved + bytes > kFetchPackCacheBytes)
-        {
-            JLOG(journal_.debug()) << "addFetchPack: cache full, node " << hash << " of " << bytes
-                                   << " bytes not cached";
-            return;
-        }
-    } while (!fetchPackBytes_.compare_exchange_weak(reserved, reserved + bytes));
-
-    auto owned = std::unique_ptr<Blob>{};
-    try
-    {
-        owned = std::make_unique<Blob>(data.begin(), data.end());
     }
-    // Only an allocation failure lands here.
-    // LCOV_EXCL_START
-    catch (...)
-    {
-        fetchPackBytes_.fetch_sub(bytes);
-        throw;
-    }
-    // LCOV_EXCL_STOP
 
-    // The node's deleter returns its bytes, however the cache drops it. It frees the node first, so
-    // the bytes reserved never fall below the node data held.
-    auto const release = [counter = &fetchPackBytes_, bytes](Blob* blob) {
-        std::default_delete<Blob>{}(blob);
-        counter->fetch_sub(bytes);
-    };
-    auto node{std::shared_ptr<Blob>(owned.release(), release)};
-    fetchPacks_.canonicalizeReplaceClient(hash, node);
+    fetchPacks_.insert(hash, Blob(data.begin(), data.end()));
 }
 
 std::optional<Blob>
 LedgerMaster::getFetchPack(UInt256 const& hash)
 {
-    Blob data;
-    if (fetchPacks_.retrieve(hash, data))
+    if (auto data = fetchPacks_.take(hash))
     {
-        fetchPacks_.del(hash, false);
-        if (hash == sha512Half(makeSlice(data)))
+        if (hash == sha512Half(makeSlice(*data)))
             return data;
 
         JLOG(journal_.debug()) << "getFetchPack: cached node " << hash
                                << " does not match its hash";
     }
+
     return std::nullopt;
 }
 
@@ -2326,15 +2303,15 @@ LedgerMaster::makeFetchPack(
 }
 
 std::size_t
-LedgerMaster::getFetchPackCacheSize() const
+LedgerMaster::getFetchPackCacheSize() const noexcept
 {
-    return fetchPacks_.getCacheSize();
+    return fetchPacks_.size();
 }
 
 std::size_t
-LedgerMaster::getFetchPackCacheBytes() const
+LedgerMaster::getFetchPackCacheBytes() const noexcept
 {
-    return fetchPackBytes_.load();
+    return fetchPacks_.bytes();
 }
 
 // Returns the minimum ledger sequence in SQL database, if any.

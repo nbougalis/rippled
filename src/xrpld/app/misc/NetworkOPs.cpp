@@ -3277,10 +3277,8 @@ NetworkOPsImp::getServerInfo(bool human, bool admin, bool counters)
     if (amendmentBlocked_)
         info[jss::amendment_blocked] = true;
 
-    auto const fp = ledgerMaster_.getFetchPackCacheSize();
-
-    if (fp != 0)
-        info[jss::fetch_pack] = json::UInt(fp);
+    if (auto const fp = ledgerMaster_.getFetchPackCacheSize())
+        info[jss::fetch_pack] = checkedCast<json::UInt>(fp);
 
     info[jss::peers] = json::UInt(registry_.get().getOverlay().size());
 
