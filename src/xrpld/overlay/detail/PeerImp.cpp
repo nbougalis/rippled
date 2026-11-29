@@ -2684,7 +2684,7 @@ PeerImp::onMessage(std::shared_ptr<protocol::TMGetObjectByHash> const& m)
 
             if (pLDo)
                 app_.getLedgerMaster().addFetchPack(
-                    *hash, std::make_shared<Blob>(obj.data().begin(), obj.data().end()));
+                    *hash, Blob(obj.data().begin(), obj.data().end()));
         }
 
         if (pLDo && (pLSeq != 0))

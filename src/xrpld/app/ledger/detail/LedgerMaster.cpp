@@ -106,6 +106,14 @@ static constexpr std::chrono::minutes kMaxLedgerAgeAcquire{1};
 static constexpr int kMaxWriteLoadAcquire{8192};
 
 /**
+ * The hard and soft caps for the fetch pack size.
+ *
+ * Exceeding the soft cap will trigger more aggressive pruning.
+ */
+static constexpr std::size_t kFetchPackCacheHardCap = 3 * 65536;
+static constexpr std::size_t kFetchPackCacheSoftCap = kFetchPackCacheHardCap * 4 / 6;
+
+/**
  * Helper function for LedgerMaster::doAdvance()
  * Return true if candidateLedger should be fetched from the network.
  *
@@ -158,11 +166,11 @@ LedgerMaster::LedgerMaster(
     , ledgerHistorySize_(app_.config().ledgerHistory)
     , ledgerFetchSize_(app_.config().getValueFor(SizedItem::LedgerFetch))
     , fetchPacks_(
-          "FetchPack",
-          65536,
+          kFetchPackCacheSoftCap,
           std::chrono::seconds{45},
-          stopwatch,
-          app_.getJournal("TaggedCache"))
+          kFetchPackCacheHardCap,
+          megabytes(128),
+          stopwatch)
     , stats_([this] { collectMetrics(); }, collector)
 {
 }
@@ -2049,21 +2057,17 @@ LedgerMaster::doAdvance(std::unique_lock<std::recursive_mutex>& sl)
 }
 
 void
-LedgerMaster::addFetchPack(UInt256 const& hash, std::shared_ptr<Blob> data)
+LedgerMaster::addFetchPack(UInt256 const& hash, Blob&& data)
 {
-    fetchPacks_.canonicalizeReplaceClient(hash, data);
+    fetchPacks_.insert(hash, std::move(data));
 }
 
 std::optional<Blob>
 LedgerMaster::getFetchPack(UInt256 const& hash)
 {
-    Blob data;
-    if (fetchPacks_.retrieve(hash, data))
-    {
-        fetchPacks_.del(hash, false);
-        if (hash == sha512Half(makeSlice(data)))
-            return data;
-    }
+    if (auto data = fetchPacks_.take(hash); data && hash == sha512Half(makeSlice(*data)))
+        return data;
+
     return std::nullopt;
 }
 
@@ -2258,9 +2262,15 @@ LedgerMaster::makeFetchPack(
 }
 
 std::size_t
-LedgerMaster::getFetchPackCacheSize() const
+LedgerMaster::getFetchPackCacheSize() const noexcept
 {
-    return fetchPacks_.getCacheSize();
+    return fetchPacks_.size();
+}
+
+bool
+LedgerMaster::isFetchPackCacheFull() const noexcept
+{
+    return fetchPacks_.full();
 }
 
 // Returns the minimum ledger sequence in SQL database, if any.
