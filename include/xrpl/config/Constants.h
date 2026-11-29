@@ -6,6 +6,7 @@ struct Sections
 {
     static constexpr auto kAmendments = "amendments";
     static constexpr auto kAmendmentMajorityTime = "amendment_majority_time";
+    static constexpr auto kBackfillDepth = "backfill_depth";
     static constexpr auto kBetaRpcApi = "beta_rpc_api";
     static constexpr auto kClusterNodes = "cluster_nodes";
     static constexpr auto kCompression = "compression";

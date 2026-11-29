@@ -738,6 +738,22 @@ Config::loadFromString(std::string const& fileContents)
         }
     }
 
+    if (getSingleSection(secConfig, Sections::kBackfillDepth, strTemp, j_))
+    {
+        if (boost::iequals(strTemp, "full"))
+        {
+            backfillDepth = std::numeric_limits<decltype(backfillDepth)>::max();
+        }
+        else if (boost::iequals(strTemp, "none"))
+        {
+            backfillDepth = 0;
+        }
+        else
+        {
+            backfillDepth = beast::lexicalCastThrow<std::uint32_t>(strTemp);
+        }
+    }
+
     if (getSingleSection(secConfig, Sections::kFetchDepth, strTemp, j_))
     {
         if (boost::iequals(strTemp, "none"))

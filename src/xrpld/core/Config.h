@@ -235,6 +235,11 @@ public:
     std::uint32_t ledgerHistory = 256;
     std::uint32_t fetchDepth = 1000000000;
 
+    // How far behind the validated ledger a server without online_delete
+    // will go to fill holes in the history it already stores. Not consulted
+    // when online_delete is configured.
+    std::uint32_t backfillDepth = 25000;
+
     // Tunable that adjusts various parameters, typically associated
     // with hardware parameters (RAM size and CPU cores). The default
     // is 'tiny'.
