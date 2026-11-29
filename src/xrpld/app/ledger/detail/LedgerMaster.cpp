@@ -121,8 +121,8 @@ static constexpr std::size_t kFetchPackCacheSoftCap = kFetchPackCacheHardCap * 4
  *
  * @param currentLedger Sequence of the newest validated ledger.
  * @param ledgerHistory How many ledgers of history the operator asked to keep.
- * @param minimumOnline Online-delete floor, or the oldest SQL ledger when
- * online delete is off; nullopt if unknown.
+ * @param minimumOnline Online-delete floor; when online delete is off, the
+ * oldest SQL ledger limited by [backfill_depth]; nullopt if unknown.
  * @param candidateLedger Sequence of the missing ledger being considered.
  * @param j Log sink for the decision.
  * @return true when the candidate may be the current ledger, falls inside the
