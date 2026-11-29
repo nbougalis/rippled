@@ -1846,9 +1846,9 @@ LedgerMaster::setLedgerRangePresent(std::uint32_t minV, std::uint32_t maxV)
 }
 
 void
-LedgerMaster::sweep()
+LedgerMaster::sweep(SweepPool& pool)
 {
-    ledgerHistory_.sweep();
+    ledgerHistory_.sweep(pool);
     fetchPacks_.sweep();
 }
 

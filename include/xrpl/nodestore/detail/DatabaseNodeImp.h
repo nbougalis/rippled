@@ -118,7 +118,7 @@ public:
         std::function<void(std::shared_ptr<NodeObject> const&)>&& callback) override;
 
     void
-    sweep() override;
+    sweep(SweepPool& pool) override;
 
 private:
     // Cache for database objects. This cache is not always initialized. Check

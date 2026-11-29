@@ -97,7 +97,7 @@ public:
     }
 
     void
-    sweep() override
+    sweep(SweepPool&) override
     {
     }
 
