@@ -881,11 +881,34 @@ SHAMapStoreImp::stop()
 std::optional<LedgerIndex>
 SHAMapStoreImp::minimumOnline() const
 {
-    // minimumOnline_ with 0 value is equivalent to unknown/not set.
-    // Don't attempt to acquire ledgers if that value is unknown.
-    if ((deleteInterval_ != 0u) && (minimumOnline_ != 0u))
-        return minimumOnline_.load();
-    return app_.getLedgerMaster().minSqlSeq();
+    if (deleteInterval_)
+    {
+        // Rotation bounds what is kept online. minimumOnline_ is one past the
+        // last ledger deleted; 0 means no rotation has run yet, and then the
+        // oldest ledger in the SQL database is the floor.
+        if (auto const floor = minimumOnline_.load())
+            return floor;
+
+        return app_.getLedgerMaster().minSqlSeq();
+    }
+
+    // Without online_delete nothing bounds how old the oldest stored ledger
+    // can be. Fill holes above it, but no further behind the validated ledger
+    // than [backfill_depth].
+    auto const depth = app_.config().backfillDepth;
+
+    // A depth within ledger_history adds nothing: shouldAcquire already
+    // accepts those ledgers.
+    if (depth <= app_.config().ledgerHistory)
+        return std::nullopt;
+
+    auto const oldest = app_.getLedgerMaster().minSqlSeq();
+    if (!oldest)
+        return std::nullopt;
+
+    auto const validated = app_.getLedgerMaster().getValidLedgerIndex();
+    LedgerIndex const limit = validated > depth ? validated - depth : 0;
+    return std::max(*oldest, limit);
 }
 
 //------------------------------------------------------------------------------
