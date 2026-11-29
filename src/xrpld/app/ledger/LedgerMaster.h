@@ -6,6 +6,7 @@
 #include <xrpld/app/ledger/LedgerHistory.h>
 #include <xrpld/app/ledger/LedgerHolder.h>
 #include <xrpld/app/ledger/LedgerReplay.h>
+#include <xrpld/app/ledger/detail/FetchPackCache.h>
 #include <xrpld/app/main/Application.h>
 #include <xrpld/core/TimeKeeper.h>
 
@@ -744,7 +745,7 @@ public:
      * replies to by-hash queries. Nodes past it are not cached, and a ledger
      * that needs them is acquired from peers instead.
      */
-    static constexpr std::size_t kFetchPackCacheBytes{megabytes(64)};
+    static constexpr std::size_t kFetchPackCacheBytes{megabytes(128)};
 
     static_assert(
         kFetchPackMaxNodeBytes > kTxMaxSizeBytes,
@@ -774,14 +775,14 @@ public:
     /**
      * @return Number of nodes currently held in the fetch-pack cache.
      */
-    std::size_t
-    getFetchPackCacheSize() const;
+    [[nodiscard]] std::size_t
+    getFetchPackCacheSize() const noexcept;
 
     /**
      * @return Bytes of node data currently held in the fetch-pack cache.
      */
-    std::size_t
-    getFetchPackCacheBytes() const;
+    [[nodiscard]] std::size_t
+    getFetchPackCacheBytes() const noexcept;
 
     /**
      * Whether we have ever fully validated a ledger.
@@ -1097,18 +1098,11 @@ private:
     std::uint32_t const ledgerFetchSize_;
 
     /**
-     * Bytes of node data held by fetch-pack nodes. Each node's deleter
-     * subtracts its size. Declared before fetchPacks_, so it outlives the
-     * nodes.
-     */
-    std::atomic<std::size_t> fetchPackBytes_;
-
-    /**
      * Fetch-pack nodes keyed by node hash. A node is removed once read; unread
      * nodes expire about 45 seconds after arrival, sooner when over 65536 are
      * held.
      */
-    TaggedCache<UInt256, Blob> fetchPacks_;
+    FetchPackCache fetchPacks_;
 
     /**
      * Sequence of the last fetch-pack attempt, so the same one is not tried
