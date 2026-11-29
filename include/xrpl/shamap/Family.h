@@ -11,6 +11,8 @@
 
 namespace xrpl {
 
+class SweepPool;
+
 class Family
 {
 public:
@@ -47,8 +49,13 @@ public:
     virtual std::shared_ptr<TreeNodeCache>
     getTreeNodeCache() = 0;
 
+    /**
+     * Remove expired entries from the family's caches.
+     *
+     * @param pool The threads that help walk the larger caches.
+     */
     virtual void
-    sweep() = 0;
+    sweep(SweepPool& pool) = 0;
 
     /**
      * Acquire ledger that has a missing node by ledger sequence

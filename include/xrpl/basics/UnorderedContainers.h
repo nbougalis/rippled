@@ -5,6 +5,7 @@
 #include <xrpl/beast/hash/uhash.h>
 #include <xrpl/beast/hash/xxhasher.h>
 
+#include <cstddef>
 #include <functional>
 #include <memory>
 #include <unordered_map>
@@ -70,12 +71,13 @@ template <
 using HardenedHashMap = std::unordered_map<Key, Value, Hash, Pred, Allocator>;
 
 template <
+    std::size_t N,
     class Key,
     class Value,
     class Hash = HardenedHash<StrongHash>,
     class Pred = std::equal_to<Key>,
     class Allocator = std::allocator<std::pair<Key const, Value>>>
-using HardenedPartitionedHashMap = PartitionedUnorderedMap<Key, Value, Hash, Pred, Allocator>;
+using HardenedPartitionedHashMap = PartitionedUnorderedMap<N, Key, Value, Hash, Pred, Allocator>;
 
 template <
     class Key,

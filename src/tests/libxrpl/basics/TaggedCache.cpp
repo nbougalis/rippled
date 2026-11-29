@@ -3,6 +3,7 @@
 
 #include <xrpl/basics/IntrusivePointer.h>
 #include <xrpl/basics/IntrusiveRefCounts.h>
+#include <xrpl/basics/SweepPool.h>
 #include <xrpl/basics/chrono.h>
 #include <xrpl/basics/detail/TaggedCache.ipp>  // IWYU pragma: keep
 #include <xrpl/beast/utility/Journal.h>
@@ -12,9 +13,11 @@
 #include <helpers/TestSink.h>
 
 #include <chrono>
+#include <cstddef>
 #include <memory>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace xrpl {
 
@@ -408,6 +411,134 @@ TEST_F(TaggedCacheTest, fetch_and_modify)
     ASSERT_NE(p3, nullptr);
     EXPECT_EQ(p3.get(), p1.get());
     EXPECT_EQ(p3->counter, 52);
+}
+
+// Sweeps of caches large enough that the walk is shared with a SweepPool.
+struct PooledSweepTest : public TaggedCacheTestBase
+{
+    // Twice the threshold, so that the pool is used and every partition
+    // holds entries.
+    static constexpr Key kKeys = 2 * TaggedCache<Key, std::string>::kSweepParallelThreshold;
+
+    // The same number, in the type the cache reports its sizes in.
+    static constexpr int kEntries = kKeys;
+
+    // A target size of zero means only age expires an entry.
+    static constexpr int kNoTargetSize = 0;
+
+    SweepPool pool{3};
+};
+
+TEST_F(PooledSweepTest, value_cache)
+{
+    using Cache = TaggedCache<Key, std::string>;
+    Cache cache{"test", kNoTargetSize, kExpiration, clock, journal};
+
+    for (Key k = 0; k < kKeys; ++k)
+        cache.insert(k, std::to_string(k));
+    ASSERT_EQ(cache.getCacheSize(), kEntries);
+
+    // Every tenth entry is held outside the cache, so a sweep demotes it to
+    // a weak pointer instead of erasing it.
+    std::vector<std::shared_ptr<std::string>> held;
+    for (Key k = 0; k < kKeys; k += 10)
+        held.push_back(cache.fetch(k));
+    auto const heldCount = static_cast<int>(held.size());
+
+    // Nothing has aged yet.
+    cache.sweep(pool);
+    EXPECT_EQ(cache.getCacheSize(), kEntries);
+    EXPECT_EQ(cache.getTrackSize(), kEntries);
+
+    ++clock;
+    cache.sweep(pool);
+    EXPECT_EQ(cache.getCacheSize(), 0);
+    EXPECT_EQ(cache.getTrackSize(), heldCount);
+
+    // A held entry is still found, and is the same object.
+    EXPECT_EQ(cache.fetch(0).get(), held[0].get());
+    EXPECT_EQ(cache.getCacheSize(), 1);
+
+    // Once nothing holds them, the weak entries go too.
+    held.clear();
+    ++clock;
+    cache.sweep(pool);
+    EXPECT_EQ(cache.getCacheSize(), 0);
+    EXPECT_EQ(cache.getTrackSize(), 0);
+}
+
+TEST_F(PooledSweepTest, intrusive_pointer_cache)
+{
+    IntrusiveTaggedCacheTest::IntrPtrCache cache{
+        "IntrPtrTest", kNoTargetSize, kExpiration, clock, journal};
+
+    for (Key k = 0; k < kKeys; ++k)
+    {
+        cache.canonicalizeReplaceCache(
+            k, intr_ptr::makeShared<TestRefCountObject>(std::to_string(k)));
+    }
+    ASSERT_EQ(cache.getCacheSize(), kEntries);
+
+    std::vector<intr_ptr::SharedPtr<TestRefCountObject>> held;
+    for (Key k = 0; k < kKeys; k += 10)
+        held.push_back(cache.fetch(k));
+    auto const heldCount = static_cast<int>(held.size());
+
+    ++clock;
+    cache.sweep(pool);
+    EXPECT_EQ(cache.getCacheSize(), 0);
+    EXPECT_EQ(cache.getTrackSize(), heldCount);
+
+    held.clear();
+    ++clock;
+    cache.sweep(pool);
+    EXPECT_EQ(cache.getCacheSize(), 0);
+    EXPECT_EQ(cache.getTrackSize(), 0);
+}
+
+TEST_F(PooledSweepTest, pooled_and_inline_sweeps_agree)
+{
+    using Cache = TaggedCache<Key, std::string>;
+    Cache pooled{"pooled", kNoTargetSize, kExpiration, clock, journal};
+    Cache inlined{"inlined", kNoTargetSize, kExpiration, clock, journal};
+
+    // The first half of the keys is one tick older than the second half.
+    for (Key k = 0; k < kKeys / 2; ++k)
+    {
+        pooled.insert(k, "old");
+        inlined.insert(k, "old");
+    }
+    ++clock;
+    for (Key k = kKeys / 2; k < kKeys; ++k)
+    {
+        pooled.insert(k, "new");
+        inlined.insert(k, "new");
+    }
+
+    // Exactly the older half has reached its expiry.
+    pooled.sweep(pool);
+    inlined.sweep();
+
+    EXPECT_EQ(pooled.getCacheSize(), kEntries / 2);
+    EXPECT_EQ(pooled.getCacheSize(), inlined.getCacheSize());
+    EXPECT_EQ(pooled.getTrackSize(), inlined.getTrackSize());
+
+    for (Key k = 0; k < kKeys; ++k)
+        ASSERT_EQ(pooled.fetch(k) != nullptr, k >= kKeys / 2);
+}
+
+TEST_F(TaggedCacheTest, sweep_with_a_pool_stays_inline_for_a_small_cache)
+{
+    SweepPool pool{3};
+
+    EXPECT_FALSE(cache.insert(1, "one"));
+    EXPECT_FALSE(cache.insert(2, "two"));
+
+    ++clock;
+    cache.sweep(pool);
+
+    EXPECT_EQ(cache.getCacheSize(), 0);
+    EXPECT_EQ(cache.getTrackSize(), 0);
 }
 
 }  // namespace xrpl

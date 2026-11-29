@@ -44,6 +44,7 @@
 namespace xrpl {
 
 class Peer;
+class SweepPool;
 
 /**
  * Tracks the current ledger and any ledgers in the process of closing.
@@ -537,9 +538,11 @@ public:
 
     /**
      * Expires stale entries from the ledger history and fetch-pack caches.
+     *
+     * @param pool The threads that help walk the ledger history caches.
      */
     void
-    sweep();
+    sweep(SweepPool& pool);
 
     /**
      * @return Hit rate of the ledger-by-hash cache, as a percentage.

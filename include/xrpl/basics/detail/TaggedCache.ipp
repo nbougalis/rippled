@@ -1,12 +1,15 @@
 #pragma once
 
 #include <xrpl/basics/Log.h>  // IWYU pragma: keep
+#include <xrpl/basics/SweepPool.h>
 #include <xrpl/basics/TaggedCache.h>
 #include <xrpl/basics/detail/IntrusivePointer.ipp>
 #include <xrpl/basics/scope.h>
 #include <xrpl/beast/utility/instrumentation.h>
 
 #include <algorithm>
+#include <array>
+#include <atomic>
 
 namespace xrpl {
 
@@ -231,12 +234,44 @@ template <
     class Mutex>
 inline void
 TaggedCache<Key, T, IsKeyCache, SharedWeakUnionPointer, SharedPointerType, Hash, KeyEqual, Mutex>::
+    sweep(SweepPool& pool)
+{
+    sweepImpl(&pool);
+}
+
+template <
+    class Key,
+    class T,
+    bool IsKeyCache,
+    class SharedWeakUnionPointer,
+    class SharedPointerType,
+    class Hash,
+    class KeyEqual,
+    class Mutex>
+inline void
+TaggedCache<Key, T, IsKeyCache, SharedWeakUnionPointer, SharedPointerType, Hash, KeyEqual, Mutex>::
     sweep()
 {
+    sweepImpl(nullptr);
+}
+
+template <
+    class Key,
+    class T,
+    bool IsKeyCache,
+    class SharedWeakUnionPointer,
+    class SharedPointerType,
+    class Hash,
+    class KeyEqual,
+    class Mutex>
+inline void
+TaggedCache<Key, T, IsKeyCache, SharedWeakUnionPointer, SharedPointerType, Hash, KeyEqual, Mutex>::
+    sweepImpl(SweepPool* pool)
+{
     // Keep references to all the stuff we sweep
-    // For performance, each worker thread should exit before the swept data
-    // is destroyed but still within the main cache lock.
-    std::vector<SweptPointersVector> allStuffToSweep(cache_.partitions());
+    // For performance, the swept data is destroyed after the walk is over
+    // and the main cache lock has been released.
+    std::array<SweptPointersVector, kPartitions> allStuffToSweep;
 
     ClockType::time_point const now(clock_.now());
     ClockType::time_point whenExpire;
@@ -245,36 +280,60 @@ TaggedCache<Key, T, IsKeyCache, SharedWeakUnionPointer, SharedPointerType, Hash,
     {
         std::scoped_lock const lock(mutex_);
 
-        if (targetSize_ == 0 || (static_cast<int>(cache_.size()) <= targetSize_))
+        auto const size = cache_.size();
+
+        if (targetSize_ == 0 || (static_cast<int>(size) <= targetSize_))
         {
             whenExpire = now - targetAge_;
         }
         else
         {
-            whenExpire = now - (targetAge_ * targetSize_ / cache_.size());
+            whenExpire = now - (targetAge_ * targetSize_ / size);
 
             ClockType::duration const minimumAge(std::chrono::seconds(1));
             if (whenExpire > (now - minimumAge))
                 whenExpire = now - minimumAge;
 
             JLOG(journal_.trace())
-                << name_ << " is growing fast " << cache_.size() << " of " << targetSize_
-                << " aging at " << (now - whenExpire).count() << " of " << targetAge_.count();
+                << name_ << " is growing fast " << size << " of " << targetSize_ << " aging at "
+                << (now - whenExpire).count() << " of " << targetAge_.count();
         }
 
-        std::vector<std::thread> workers;
-        workers.reserve(cache_.partitions());
-        std::atomic<int> allRemovals = 0;
+        // Each participant claims whole partitions until none are left, so
+        // no partition is ever visited by two threads. Only the thread that
+        // called sweep() owns the lock; the others rely on it being held
+        // until they are all done, and must not take it themselves.
+        std::atomic<std::size_t> next{0};
+        std::atomic<int> allRemovals{0};
 
-        for (std::size_t p = 0; p < cache_.partitions(); ++p)
+        // Applied on every path out of this block. A partition that fails
+        // (it can only fail to allocate, before it has removed anything)
+        // makes the sweep throw, and the count must still reflect what the
+        // other partitions removed.
+        ScopeExit const updateCount(
+            [&] { cacheCount_ -= allRemovals.load(std::memory_order_relaxed); });
+
+        auto const sweepPartitions = [&](std::size_t) {
+            for (;;)
+            {
+                auto const p = next.fetch_add(1, std::memory_order_relaxed);
+                if (p >= kPartitions)
+                    break;
+
+                allRemovals.fetch_add(
+                    sweepHelper(whenExpire, now, cache_.partition(p), allStuffToSweep[p], lock),
+                    std::memory_order_relaxed);
+            }
+        };
+
+        if (pool != nullptr && size >= kSweepParallelThreshold)
         {
-            workers.push_back(sweepHelper(
-                whenExpire, now, cache_.map()[p], allStuffToSweep[p], allRemovals, lock));
+            pool->run(sweepPartitions);
         }
-        for (std::thread& worker : workers)
-            worker.join();
-
-        cacheCount_ -= allRemovals;
+        else
+        {
+            sweepPartitions(0);
+        }
     }
     // At this point allStuffToSweep will go out of scope outside the lock
     // and decrement the reference count on each strong pointer.
@@ -827,75 +886,72 @@ template <
     class Hash,
     class KeyEqual,
     class Mutex>
-inline std::thread
+inline int
 TaggedCache<Key, T, IsKeyCache, SharedWeakUnionPointer, SharedPointerType, Hash, KeyEqual, Mutex>::
     sweepHelper(
         ClockType::time_point const& whenExpire,
         [[maybe_unused]] ClockType::time_point const& now,
         KeyValueCacheType::MapType& partition,
         SweptPointersVector& stuffToSweep,
-        std::atomic<int>& allRemovals,
-        std::scoped_lock<std::recursive_mutex> const&)
+        std::scoped_lock<Mutex> const&)
 {
-    return std::thread([&, this] {
-        int cacheRemovals = 0;
-        int mapRemovals = 0;
+    int cacheRemovals = 0;
+    int mapRemovals = 0;
 
-        // Keep references to all the stuff we sweep
-        // so that we can destroy them outside the lock.
-        stuffToSweep.reserve(partition.size());
+    // Keep references to all the stuff we sweep
+    // so that we can destroy them outside the lock.
+    stuffToSweep.reserve(partition.size());
+    {
+        auto cit = partition.begin();
+        while (cit != partition.end())
         {
-            auto cit = partition.begin();
-            while (cit != partition.end())
+            if (cit->second.isWeak())
             {
-                if (cit->second.isWeak())
+                // weak
+                if (cit->second.isExpired())
                 {
-                    // weak
-                    if (cit->second.isExpired())
-                    {
-                        stuffToSweep.emplace_back(std::move(cit->second.ptr));
-                        ++mapRemovals;
-                        cit = partition.erase(cit);
-                    }
-                    else
-                    {
-                        ++cit;
-                    }
-                }
-                else if (cit->second.lastAccess <= whenExpire)
-                {
-                    // strong, expired
-                    ++cacheRemovals;
-                    if (cit->second.ptr.useCount() == 1)
-                    {
-                        stuffToSweep.emplace_back(std::move(cit->second.ptr));
-                        ++mapRemovals;
-                        cit = partition.erase(cit);
-                    }
-                    else
-                    {
-                        // remains weakly cached
-                        cit->second.ptr.convertToWeak();
-                        ++cit;
-                    }
+                    stuffToSweep.emplace_back(std::move(cit->second.ptr));
+                    ++mapRemovals;
+                    cit = partition.erase(cit);
                 }
                 else
                 {
-                    // strong, not expired
                     ++cit;
                 }
             }
+            else if (cit->second.lastAccess <= whenExpire)
+            {
+                // strong, expired
+                ++cacheRemovals;
+                if (cit->second.ptr.useCount() == 1)
+                {
+                    stuffToSweep.emplace_back(std::move(cit->second.ptr));
+                    ++mapRemovals;
+                    cit = partition.erase(cit);
+                }
+                else
+                {
+                    // remains weakly cached
+                    cit->second.ptr.convertToWeak();
+                    ++cit;
+                }
+            }
+            else
+            {
+                // strong, not expired
+                ++cit;
+            }
         }
+    }
 
-        if (mapRemovals || cacheRemovals)
-        {
-            JLOG(journal_.debug())
-                << "TaggedCache partition sweep " << name_ << ": cache = " << partition.size()
-                << "-" << cacheRemovals << ", map-=" << mapRemovals;
-        }
+    if (mapRemovals || cacheRemovals)
+    {
+        JLOG(journal_.debug()) << "TaggedCache partition sweep " << name_
+                               << ": cache = " << partition.size() << "-" << cacheRemovals
+                               << ", map-=" << mapRemovals;
+    }
 
-        allRemovals += cacheRemovals;
-    });
+    return cacheRemovals;
 }
 
 template <
@@ -907,55 +963,52 @@ template <
     class Hash,
     class KeyEqual,
     class Mutex>
-inline std::thread
+inline int
 TaggedCache<Key, T, IsKeyCache, SharedWeakUnionPointer, SharedPointerType, Hash, KeyEqual, Mutex>::
     sweepHelper(
         ClockType::time_point const& whenExpire,
         ClockType::time_point const& now,
         KeyOnlyCacheType::MapType& partition,
         SweptPointersVector&,
-        std::atomic<int>& allRemovals,
-        std::scoped_lock<std::recursive_mutex> const&)
+        std::scoped_lock<Mutex> const&)
 {
-    return std::thread([&, this] {
-        int cacheRemovals = 0;
-        int mapRemovals = 0;
+    int cacheRemovals = 0;
+    int mapRemovals = 0;
 
-        // Keep references to all the stuff we sweep
-        // so that we can destroy them outside the lock.
+    // Keep references to all the stuff we sweep
+    // so that we can destroy them outside the lock.
+    {
+        auto cit = partition.begin();
+        while (cit != partition.end())
         {
-            auto cit = partition.begin();
-            while (cit != partition.end())
+            if (cit->second.lastAccess > now)
             {
-                if (cit->second.lastAccess > now)
-                {
-                    cit->second.lastAccess = now;
-                    ++cit;
-                }
-                else if (cit->second.lastAccess <= whenExpire)
-                {
-                    // A key-only entry is never held weakly, so an expired one leaves the
-                    // cache and the map at the same time.
-                    ++cacheRemovals;
-                    ++mapRemovals;
-                    cit = partition.erase(cit);
-                }
-                else
-                {
-                    ++cit;
-                }
+                cit->second.lastAccess = now;
+                ++cit;
+            }
+            else if (cit->second.lastAccess <= whenExpire)
+            {
+                // A key-only entry is never held weakly, so an expired one leaves the
+                // cache and the map at the same time.
+                ++cacheRemovals;
+                ++mapRemovals;
+                cit = partition.erase(cit);
+            }
+            else
+            {
+                ++cit;
             }
         }
+    }
 
-        if (mapRemovals > 0 || cacheRemovals > 0)
-        {
-            JLOG(journal_.debug())
-                << "TaggedCache partition sweep " << name_ << ": cache = " << partition.size()
-                << "-" << cacheRemovals << ", map-=" << mapRemovals;
-        }
+    if (mapRemovals > 0 || cacheRemovals > 0)
+    {
+        JLOG(journal_.debug()) << "TaggedCache partition sweep " << name_
+                               << ": cache = " << partition.size() << "-" << cacheRemovals
+                               << ", map-=" << mapRemovals;
+    }
 
-        allRemovals += cacheRemovals;
-    });
+    return cacheRemovals;
 }
 
 }  // namespace xrpl

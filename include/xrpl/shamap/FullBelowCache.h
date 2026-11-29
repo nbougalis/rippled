@@ -15,6 +15,8 @@
 
 namespace xrpl {
 
+class SweepPool;
+
 namespace detail {
 
 /**
@@ -75,11 +77,13 @@ public:
      * Remove expired cache items.
      * Thread safety:
      *     Safe to call from any thread.
+     *
+     * @param pool The threads that help walk the cache.
      */
     void
-    sweep()
+    sweep(SweepPool& pool)
     {
-        cache_.sweep();
+        cache_.sweep(pool);
     }
 
     /**

@@ -64,7 +64,7 @@ public:
     }
 
     void
-    sweep() override;
+    sweep(SweepPool& pool) override;
 
     void
     reset() override;

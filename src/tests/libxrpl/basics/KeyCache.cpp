@@ -1,3 +1,4 @@
+#include <xrpl/basics/SweepPool.h>
 #include <xrpl/basics/TaggedCache.h>
 #include <xrpl/basics/chrono.h>
 #include <xrpl/basics/detail/TaggedCache.ipp>  // IWYU pragma: keep
@@ -119,6 +120,37 @@ TEST_F(KeyCacheTest, sweep_counts_removals)
     // Another half expiry later "two" ages out as well.
     clock.advance(kExpiration / 2);
     c.sweep();
+    EXPECT_EQ(c.getCacheSize(), 0);
+    EXPECT_EQ(c.getTrackSize(), 0);
+}
+
+TEST_F(KeyCacheTest, sweep_with_a_pool)
+{
+    // Twice the threshold, so that the walk is shared with the pool.
+    static constexpr int kEntries = 2 * Cache::kSweepParallelThreshold;
+
+    SweepPool pool{3};
+    Cache c("test", 0, kExpiration, clock, j);
+
+    for (int i = 0; i < kEntries; ++i)
+        EXPECT_TRUE(c.insert(std::to_string(i)));
+    EXPECT_EQ(c.getCacheSize(), kEntries);
+
+    // Half way to expiry, refresh every other key.
+    clock.advance(kExpiration / 2);
+    for (int i = 0; i < kEntries; i += 2)
+        EXPECT_TRUE(c.touchIfExists(std::to_string(i)));
+
+    // Only the keys that were not refreshed have aged out.
+    clock.advance(kExpiration / 2);
+    c.sweep(pool);
+    EXPECT_EQ(c.getCacheSize(), kEntries / 2);
+    EXPECT_EQ(c.getTrackSize(), kEntries / 2);
+    EXPECT_TRUE(c.touchIfExists("0"));
+    EXPECT_FALSE(c.touchIfExists("1"));
+
+    clock.advance(kExpiration);
+    c.sweep(pool);
     EXPECT_EQ(c.getCacheSize(), 0);
     EXPECT_EQ(c.getTrackSize(), 0);
 }

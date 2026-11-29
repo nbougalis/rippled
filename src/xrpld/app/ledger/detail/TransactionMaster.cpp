@@ -153,9 +153,9 @@ TransactionMaster::canonicalize(std::shared_ptr<Transaction>* pTransaction)
 }
 
 void
-TransactionMaster::sweep()
+TransactionMaster::sweep(SweepPool& pool)
 {
-    cache_.sweep();
+    cache_.sweep(pool);
 }
 
 TaggedCache<UInt256, Transaction>&

@@ -44,6 +44,7 @@
 #include <xrpl/basics/Log.h>
 #include <xrpl/basics/MallocTrim.h>
 #include <xrpl/basics/ResolverAsio.h>
+#include <xrpl/basics/SweepPool.h>
 #include <xrpl/basics/ToString.h>
 #include <xrpl/basics/base_uint.h>
 #include <xrpl/basics/chrono.h>
@@ -223,6 +224,11 @@ public:
     TransactionMaster txMaster_;
 
     std::unique_ptr<CollectorManager> collectorManager_;
+
+    // The threads that help doSweep() walk the larger caches. Declared before
+    // the job queue, whose threads run doSweep(), so that it outlives them.
+    SweepPool sweepPool_;
+
     std::unique_ptr<JobQueue> jobQueue_;
     NodeStoreScheduler nodeStoreScheduler_;
     std::unique_ptr<SHAMapStore> shaMapStore_;
@@ -331,6 +337,14 @@ public:
         , collectorManager_(makeCollectorManager(
               config_->section(Sections::kInsight),
               logs_->journal("Collector")))
+        , sweepPool_([](std::unique_ptr<Config> const& config) -> std::size_t {
+            if (config->standalone() && !config->forceMultiThread)
+                return 0;
+
+            // Between two and eight threads walk a cache. The thread that
+            // runs doSweep() is one of them, so the pool holds one fewer.
+            return std::clamp<std::size_t>(std::thread::hardware_concurrency(), 2, 8) - 1;
+        }(config_))
         , jobQueue_(
               std::make_unique<JobQueue>(
                   [](std::unique_ptr<Config> const& config) -> std::size_t {
@@ -992,7 +1006,7 @@ public:
             std::size_t const oldFullBelowSize = fullBelowCache->size();
             std::size_t const oldTreeNodeSize = treeNodeCache->size();
 
-            nodeFamily_.sweep();
+            nodeFamily_.sweep(sweepPool_);
 
             JLOG(journal_.debug())
                 << "NodeFamily::FullBelowCache sweep.  Size before: " << oldFullBelowSize
@@ -1008,19 +1022,19 @@ public:
 
             std::size_t const oldMasterTxSize = masterTxCache.size();
 
-            getMasterTransaction().sweep();
+            getMasterTransaction().sweep(sweepPool_);
 
             JLOG(journal_.debug()) << "MasterTransaction sweep.  Size before: " << oldMasterTxSize
                                    << "; size after: " << masterTxCache.size();
         }
         {
             // Sweep NodeStore database cache(s), if enabled.
-            getNodeStore().sweep();
+            getNodeStore().sweep(sweepPool_);
         }
         {
             std::size_t const oldLedgerMasterCacheSize = getLedgerMaster().getFetchPackCacheSize();
 
-            getLedgerMaster().sweep();
+            getLedgerMaster().sweep(sweepPool_);
 
             JLOG(journal_.debug())
                 << "LedgerMaster sweep.  Size before: " << oldLedgerMasterCacheSize
@@ -1030,7 +1044,7 @@ public:
             // NodeCache == TaggedCache<SHAMapHash, Blob>
             std::size_t const oldTempNodeCacheSize = getTempNodeCache().size();
 
-            getTempNodeCache().sweep();
+            getTempNodeCache().sweep(sweepPool_);
 
             JLOG(journal_.debug()) << "TempNodeCache sweep.  Size before: " << oldTempNodeCacheSize
                                    << "; size after: " << getTempNodeCache().size();
@@ -1088,7 +1102,7 @@ public:
         {
             std::size_t const oldAcceptedLedgerSize = acceptedLedgerCache_.size();
 
-            acceptedLedgerCache_.sweep();
+            acceptedLedgerCache_.sweep(sweepPool_);
 
             JLOG(journal_.debug())
                 << "AcceptedLedgerCache sweep.  Size before: " << oldAcceptedLedgerSize
@@ -1097,7 +1111,7 @@ public:
         {
             std::size_t const oldCachedSLEsSize = cachedSLEs_.size();
 
-            cachedSLEs_.sweep();
+            cachedSLEs_.sweep(sweepPool_);
 
             JLOG(journal_.debug()) << "CachedSLEs sweep.  Size before: " << oldCachedSLEsSize
                                    << "; size after: " << cachedSLEs_.size();

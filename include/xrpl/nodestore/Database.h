@@ -23,6 +23,7 @@
 
 namespace xrpl {
 class Section;
+class SweepPool;
 }  // namespace xrpl
 
 namespace xrpl::node_store {
@@ -157,9 +158,11 @@ public:
 
     /**
      * Remove expired entries from the positive and negative caches.
+     *
+     * @param pool The threads that help walk the caches.
      */
     virtual void
-    sweep() = 0;
+    sweep(SweepPool& pool) = 0;
 
     /**
      * Gather statistics pertaining to read and write activities.
