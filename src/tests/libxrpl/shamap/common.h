@@ -49,7 +49,7 @@ public:
      *        fetches on.
      */
     explicit TestNodeFamily(beast::Journal j, int readThreads = 1)
-        : fbCache_(std::make_shared<FullBelowCache>("App family full below cache", clock_, j))
+        : fbCache_(std::make_shared<FullBelowCache>("App family full below cache", clock_))
         , tnCache_(
               std::make_shared<TreeNodeCache>(
                   "App family tree node cache",
@@ -99,7 +99,6 @@ public:
     void
     sweep(SweepPool& pool) override
     {
-        fbCache_->sweep(pool);
         tnCache_->sweep(pool);
     }
 

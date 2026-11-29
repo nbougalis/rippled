@@ -29,9 +29,7 @@ NodeFamily::NodeFamily(Application& app, CollectorManager& cm)
           std::make_shared<FullBelowCache>(
               "Node family full below cache",
               stopwatch(),
-              app.getJournal("NodeFamilyFulLBelowCache"),
               cm.collector(),
-              kFullBelowTargetSize,
               kFullBelowExpiration))
     , tnCache_(
           std::make_shared<TreeNodeCache>(
@@ -46,7 +44,8 @@ NodeFamily::NodeFamily(Application& app, CollectorManager& cm)
 void
 NodeFamily::sweep(SweepPool& pool)
 {
-    fbCache_->sweep(pool);
+    // The full below cache expires its entries as they are looked up, and
+    // has nothing to sweep.
     tnCache_->sweep(pool);
 }
 
