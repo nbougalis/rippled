@@ -1,8 +1,11 @@
 #pragma once
 
+#include <xrpl/basics/NonReentrantMutex.h>
 #include <xrpl/basics/SharedWeakCachePointer.h>
 #include <xrpl/basics/UnorderedContainers.h>
+#include <xrpl/basics/contract.h>
 #include <xrpl/basics/detail/SharedWeakCachePointer.ipp>  // IWYU pragma: keep
+#include <xrpl/basics/extract.h>
 #include <xrpl/basics/hardened_hash.h>
 #include <xrpl/beast/clock/abstract_clock.h>
 #include <xrpl/beast/insight/Collector.h>
@@ -11,12 +14,15 @@
 #include <xrpl/beast/insight/NullCollector.h>
 #include <xrpl/beast/utility/Journal.h>
 
+#include <array>
+#include <bit>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <type_traits>
 #include <vector>
@@ -39,6 +45,61 @@ struct ReplaceCached;
 struct ReplaceClient;
 struct ReplaceDynamically;
 
+/**
+ * Ends the program when a thread that holds a partition lock of a cache
+ * goes on to take another lock of the same cache.
+ *
+ * TaggedCache constructs one of these, naming itself, right before it locks
+ * a partition, and destroys it right after it unlocks. A second lock of the
+ * same partition would never be granted, and a lock of a different
+ * partition could deadlock against a thread doing the same in the opposite
+ * order. NonReentrantMutex alone catches only the first of the two, and so
+ * only when the keys involved happen to share a partition. This check
+ * catches both, every time.
+ *
+ * A thread may hold partition locks of different caches, nested. The locks
+ * are released in the reverse of the order they were taken in, so the
+ * caches a thread holds form a stack.
+ */
+class CacheReentryCheck
+{
+public:
+    explicit CacheReentryCheck(void const* cache)
+    {
+        for (std::size_t i = 0; i != held.depth && i != held.caches.size(); ++i)
+        {
+            if (held.caches[i] == cache)
+                logicError("xrpl::TaggedCache : re-entered while holding one of its locks");
+        }
+
+        // Nesting deeper than the stack is not expected. If it happens,
+        // the caches beyond its end go unchecked.
+        if (held.depth < held.caches.size())
+            held.caches[held.depth] = cache;
+        ++held.depth;
+    }
+
+    ~CacheReentryCheck()
+    {
+        --held.depth;
+    }
+
+    CacheReentryCheck(CacheReentryCheck const&) = delete;
+
+    CacheReentryCheck&
+    operator=(CacheReentryCheck const&) = delete;
+
+private:
+    struct Held
+    {
+        std::array<void const*, 8> caches;
+        std::size_t depth;
+    };
+
+    // The caches the calling thread holds a lock of, innermost last.
+    static inline constinit thread_local Held held{};
+};
+
 }  // namespace detail
 
 /**
@@ -51,18 +112,34 @@ struct ReplaceDynamically;
  * If it stays in memory even after it is ejected from the cache,
  * the map will track it.
  *
+ * The cache is split into kPartitions partitions, each with a lock of its
+ * own. An operation on a key locks only the partition the key belongs to,
+ * so operations on keys in different partitions do not wait for each other.
+ * An operation on the whole cache, such as size(), getKeys(), clear() or
+ * sweep(), visits the partitions one at a time. What it reports is therefore
+ * not a picture of the cache at any single moment.
+ *
+ * A thread never holds more than one lock of a cache. The cache keeps to
+ * that itself, and it never destroys a cached object while it holds a lock,
+ * so the destructor of an object is free to use the cache the object was in.
+ * The only foreign code that runs under a lock is a callback given to
+ * canonicalize() or fetchAndModify(). Such a callback must not use the
+ * cache it was given to; doing so ends the program with a logicError().
+ *
  * @note Callers must not modify data objects that are stored in the cache
  *       unless they hold their own lock over all cache operations.
+ *
+ * @tparam Mutex The type of the partition locks. It does not need to be
+ *         recursive.
  */
 template <
     class Key,
     class T,
-    bool IsKeyCache = false,
     class SharedWeakUnionPointerType = SharedWeakCachePointer<T>,
     class SharedPointer = std::shared_ptr<T>,
     class Hash = HardenedHash<>,
     class KeyEqual = std::equal_to<Key>,
-    class Mutex = std::recursive_mutex>
+    class Mutex = NonReentrantMutex>
 class TaggedCache
 {
 public:
@@ -81,6 +158,11 @@ public:
         ClockType& clock,
         beast::Journal journal,
         beast::insight::Collector::Ptr const& collector = beast::insight::NullCollector::make());
+
+    TaggedCache(TaggedCache const&) = delete;
+
+    TaggedCache&
+    operator=(TaggedCache const&) = delete;
 
 public:
     /**
@@ -110,31 +192,18 @@ public:
     void
     reset();
 
-    /**
-     * Refresh the last access time on a key if present.
-     *
-     * The lookup counts toward the hit rate that getHitRate() and rate()
-     * report.
-     *
-     * @tparam KeyComparable The type of the key to look up. The cache must be
-     *         able to compare it with `key_type`.
-     * @param key The key to look up.
-     * @return `true` If the key was found.
-     */
-    template <class KeyComparable>
-    bool
-    touchIfExists(KeyComparable const& key);
-
     using SweptPointersVector = std::vector<SharedWeakUnionPointerType>;
 
     /**
-     * The number of partitions the underlying map is split into.
+     * The number of partitions the cache is split into.
      *
-     * A sweep hands whole partitions to the threads taking part, so this is
-     * the granularity of that work. It is a constant so that the layout of a
-     * cache does not depend on the machine it runs on.
+     * Each partition has its own lock, so this is how finely the cache is
+     * locked. It is also the granularity of a sweep, which hands whole
+     * partitions to the threads taking part. It is a constant, and a power
+     * of two, so that the layout of a cache does not depend on the machine
+     * it runs on and a partition is selected with a mask.
      */
-    static constexpr std::size_t kPartitions = 16;
+    static constexpr std::size_t kPartitions = 64;
 
     /**
      * The number of entries below which a sweep stays on the calling thread.
@@ -146,10 +215,12 @@ public:
     /**
      * Remove expired entries.
      *
-     * The cache lock is held for the whole walk. To shorten that, the
-     * partitions are divided among the threads of `pool` and the calling
-     * thread, unless the cache holds fewer than kSweepParallelThreshold
-     * entries, in which case the pool is left alone.
+     * The partitions are divided among the threads of `pool` and the
+     * calling thread, unless the cache holds fewer than
+     * kSweepParallelThreshold entries, in which case the pool is left alone.
+     * Each thread locks one partition at a time, and only for as long as it
+     * takes to walk it, so the rest of the cache stays available throughout.
+     * What a thread removes it destroys after it has unlocked the partition.
      *
      * @param pool The threads that help with the walk.
      */
@@ -192,24 +263,6 @@ private:
         Policy policy,
         Callback&& replaceCallback = nullptr);
 
-    /**
-     * canonicalizeImpl variant for callers that already hold `mutex_`.
-     *
-     * The unnamed `scoped_lock<MutexType> const&` parameter is proof of
-     * ownership; this overload does not acquire the lock. Use it from other
-     * methods (e.g. fetchAndModify) that need to compose canonicalize with
-     * additional work under a single critical section, without relying on
-     * recursive-mutex re-entry.
-     */
-    template <class Policy, class Callback = std::nullptr_t>
-    bool
-    canonicalizeImpl(
-        std::scoped_lock<MutexType> const&,
-        KeyType const& key,
-        CanonicalizeClientPointerType<Policy> data,
-        Policy policy,
-        Callback&& replaceCallback = nullptr);
-
 public:
     /**
      * Replace aliased objects with originals.
@@ -226,7 +279,9 @@ public:
      *
      * @param key The key corresponding to the object
      * @param data A shared pointer to the data corresponding to the object.
-     * @param replaceCallback A callable (existing strong pointer -> bool).
+     * @param replaceCallback A callable (existing strong pointer -> bool). It
+     *        runs under the lock of the partition `key` belongs to and must
+     *        not use this cache.
      *
      * @return `true` if an existing live entry was found and used; `false` if a new entry was
      *         inserted or an expired tracked entry was re-cached.
@@ -280,24 +335,7 @@ public:
      */
     template <class ReturnType = bool>
     auto
-    insert(KeyType const& key, T const& value) -> ReturnType
-        requires(!IsKeyCache);
-
-    /**
-     * Insert a key into a key-only cache.
-     *
-     * A key already present has its last access time refreshed instead, and
-     * is not counted again in getCacheSize().
-     *
-     * @tparam ReturnType The return type. It must be constructible from
-     *         `bool`.
-     * @param key The key to insert.
-     * @return `true` if the key is new and is now tracked.
-     */
-    template <class ReturnType = bool>
-    auto
-    insert(KeyType const& key) -> ReturnType
-        requires IsKeyCache;
+    insert(KeyType const& key, T const& value) -> ReturnType;
 
     // VFALCO NOTE It looks like this returns a copy of the data in
     //             the output parameter 'data'. This could be expensive.
@@ -333,23 +371,16 @@ public:
      *
      * The entry for the given key is fetched from the cache or created if it
      * doesn't exist. The callback is then invoked with a reference to the
-     * entry while the cache mutex is still held, allowing safe modification
-     * of the cached object.
+     * entry while the lock of the partition the key belongs to is still
+     * held, allowing safe modification of the cached object.
      *
      * @param key The key to fetch or create
-     * @param callback Function to call with the entry under lock.
-     *                 Signature: void(T&)
+     * @param callback Function to call with the entry under lock. It must
+     *                 not use this cache. Signature: void(T&)
      */
     template <class Callback>
     void
     fetchAndModify(KeyType const& key, Callback&& callback);
-
-private:
-    SharedPointerType
-    initialFetch(KeyType const& key, std::scoped_lock<MutexType> const& l);
-
-    void
-    collectMetrics();
 
 private:
     struct Stats
@@ -371,29 +402,13 @@ private:
         beast::insight::Gauge hitRate;
     };
 
-    class KeyOnlyEntry
-    {
-    public:
-        ClockType::time_point lastAccess;
-
-        explicit KeyOnlyEntry(ClockType::time_point const& lastAccess) : lastAccess(lastAccess)
-        {
-        }
-
-        void
-        touch(ClockType::time_point const& now)
-        {
-            lastAccess = now;
-        }
-    };
-
-    class ValueEntry
+    class Entry
     {
     public:
         SharedWeakComboPointerType ptr;
         ClockType::time_point lastAccess;
 
-        ValueEntry(ClockType::time_point const& lastAccess, SharedPointerType const& ptr)
+        Entry(ClockType::time_point const& lastAccess, SharedPointerType const& ptr)
             : ptr(ptr), lastAccess(lastAccess)
         {
         }
@@ -427,60 +442,161 @@ private:
         }
     };
 
-    using Entry = std::conditional_t<IsKeyCache, KeyOnlyEntry, ValueEntry>;
+    using MapType = HardenedHashMap<KeyType, Entry, Hash, KeyEqual>;
 
-    using KeyOnlyCacheType =
-        HardenedPartitionedHashMap<kPartitions, KeyType, KeyOnlyEntry, Hash, KeyEqual>;
-
-    using KeyValueCacheType =
-        HardenedPartitionedHashMap<kPartitions, KeyType, ValueEntry, Hash, KeyEqual>;
-
-    using CacheType = HardenedPartitionedHashMap<kPartitions, KeyType, Entry, Hash, KeyEqual>;
+    static_assert(std::has_single_bit(kPartitions));
 
     /**
-     * Sweep one partition of a value cache on the calling thread.
+     * One partition of the cache, and everything its lock protects.
      *
-     * The caller holds the cache lock. Several threads may each be inside
-     * this function for a different partition, so it touches nothing but
-     * its arguments.
+     * Partitions do not share cache lines, so that threads working on
+     * different partitions do not slow each other down.
+     */
+    struct alignas(64) Partition
+    {
+        MutexType mutable mutex;
+
+        // Every entry the partition tracks, strongly or weakly held.
+        MapType map;
+
+        // The number of entries that are strongly held.
+        int cacheCount{0};
+
+        std::uint64_t hits{0};
+        std::uint64_t misses{0};
+    };
+
+    /**
+     * Ownership of the lock of one partition, and the way to its contents.
+     *
+     * Nothing reaches into a partition except through one of these, which
+     * the lockFor() and lockPartition() functions hand out.
+     *
+     * @tparam P `Partition`, or `Partition const` for read access.
+     */
+    template <class P>
+    class BasicLockedPartition
+    {
+    public:
+        BasicLockedPartition(TaggedCache const& cache, P& partition)
+            : check_(&cache), lock_(partition.mutex), partition_(partition)
+        {
+        }
+
+        P*
+        operator->() const
+        {
+            return &partition_;
+        }
+
+    private:
+        // Constructed first and destroyed last: the check comes before the
+        // attempt to lock, which may otherwise never return.
+        detail::CacheReentryCheck check_;
+        std::scoped_lock<MutexType> lock_;
+        P& partition_;
+    };
+
+    using LockedPartition = BasicLockedPartition<Partition>;
+    using ConstLockedPartition = BasicLockedPartition<Partition const>;
+
+    /**
+     * Lock the partition that `key` belongs to.
+     */
+    [[nodiscard]] LockedPartition
+    lockFor(KeyType const& key)
+    {
+        return {*this, partitions_[extract(key) & (kPartitions - 1)]};
+    }
+
+    /**
+     * Lock a partition by its index, to visit every partition in turn.
+     */
+    [[nodiscard]] LockedPartition
+    lockPartition(std::size_t index)
+    {
+        return {*this, partitions_[index]};
+    }
+
+    [[nodiscard]] ConstLockedPartition
+    lockPartition(std::size_t index) const
+    {
+        return {*this, partitions_[index]};
+    }
+
+    /**
+     * A pointer that an operation took out of a partition, or out of the
+     * hands of its caller, and that may be the last one to its object.
+     *
+     * It is declared before the partition lock is taken, so that it is
+     * destroyed after the lock has been released and no object is ever
+     * destroyed under a lock. No operation displaces more than one pointer.
+     */
+    using Discarded = std::optional<SharedWeakUnionPointerType>;
+
+    /**
+     * The counts of every partition, added up.
+     */
+    struct Totals
+    {
+        std::size_t trackCount{0};
+        int cacheCount{0};
+        std::uint64_t hits{0};
+        std::uint64_t misses{0};
+    };
+
+    /**
+     * Add up the counts of the partitions, locking one at a time.
+     */
+    [[nodiscard]] Totals
+    totals() const;
+
+    /**
+     * The body of the canonicalize family, for a caller that holds the lock
+     * of the partition `key` belongs to.
+     *
+     * @param partition The locked partition.
+     * @param discarded Receives the pointer this call displaces, if any.
+     */
+    template <class Policy, class Callback = std::nullptr_t>
+    bool
+    canonicalizeImpl(
+        LockedPartition& partition,
+        Discarded& discarded,
+        KeyType const& key,
+        CanonicalizeClientPointerType<Policy> data,
+        Policy policy,
+        Callback&& replaceCallback = nullptr);
+
+    /**
+     * Look `key` up in a locked partition, reviving a weakly held entry.
+     *
+     * @param partition The locked partition `key` belongs to.
+     * @param discarded Receives the pointer of an expired entry, if one was
+     *        erased.
+     * @return The object, or null if the cache does not have it.
+     */
+    SharedPointerType
+    initialFetch(LockedPartition& partition, Discarded& discarded, KeyType const& key);
+
+    void
+    collectMetrics();
+
+    /**
+     * Sweep one locked partition on the calling thread.
      *
      * @param whenExpire Strongly held entries whose last access is not after
      *        this time leave the cache.
-     * @param now The current time.
-     * @param partition The partition to sweep.
-     * @param stuffToSweep Receives the pointers of erased entries, so that
-     *        the caller can destroy them after releasing the lock.
-     * @return The number of entries that left the cache, including those
-     *         that remain in the map as weak pointers.
+     * @param partition The locked partition to sweep.
+     * @param stuffToSweep Receives a pointer to every object that leaves the
+     *        cache or the map, so that the caller can destroy them after it
+     *        has released the lock.
      */
-    [[nodiscard]] int
+    void
     sweepHelper(
         ClockType::time_point const& whenExpire,
-        [[maybe_unused]] ClockType::time_point const& now,
-        KeyValueCacheType::MapType& partition,
-        SweptPointersVector& stuffToSweep,
-        std::scoped_lock<Mutex> const&);
-
-    /**
-     * Sweep one partition of a key-only cache on the calling thread.
-     *
-     * Every expired entry is erased and counted, so getCacheSize() tracks the
-     * map size as it does for a value cache.
-     *
-     * @param whenExpire Entries whose last touch is not after this time are
-     *        erased.
-     * @param now The current time. An entry stamped later than this is
-     *        clamped to it.
-     * @param partition The partition to sweep.
-     * @return The number of entries erased.
-     */
-    [[nodiscard]] int
-    sweepHelper(
-        ClockType::time_point const& whenExpire,
-        ClockType::time_point const& now,
-        KeyOnlyCacheType::MapType& partition,
-        SweptPointersVector&,
-        std::scoped_lock<Mutex> const&);
+        LockedPartition& partition,
+        SweptPointersVector& stuffToSweep);
 
     /**
      * The body of both sweep() overloads.
@@ -493,9 +609,6 @@ private:
 
     beast::Journal journal_;
     ClockType& clock_;
-    Stats stats_;
-
-    MutexType mutable mutex_;
 
     // Used for logging
     std::string name_;
@@ -506,11 +619,12 @@ private:
     // Desired maximum cache age
     ClockType::duration const targetAge_;
 
-    // Number of items cached
-    int cacheCount_{0};
-    CacheType cache_;  // Hold strong reference to recent objects
-    std::uint64_t hits_{0};
-    std::uint64_t misses_{0};
+    std::array<Partition, kPartitions> partitions_;
+
+    // Declared last: the collector may run the hook from another thread as
+    // soon as it exists, and until it is gone, and the hook reads the
+    // partitions.
+    Stats stats_;
 };
 
 }  // namespace xrpl

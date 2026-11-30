@@ -34,7 +34,6 @@ class AmendmentTable;
 template <
     class Key,
     class T,
-    bool IsKeyCache,
     class SharedWeakUnionPointer,
     class SharedPointerType,
     class Hash,
