@@ -1,11 +1,9 @@
 #pragma once
 
 #include <xrpl/basics/hardened_hash.h>
-#include <xrpl/basics/partitioned_unordered_map.h>
 #include <xrpl/beast/hash/uhash.h>
 #include <xrpl/beast/hash/xxhasher.h>
 
-#include <cstddef>
 #include <functional>
 #include <memory>
 #include <unordered_map>
@@ -69,15 +67,6 @@ template <
     class Pred = std::equal_to<Key>,
     class Allocator = std::allocator<std::pair<Key const, Value>>>
 using HardenedHashMap = std::unordered_map<Key, Value, Hash, Pred, Allocator>;
-
-template <
-    std::size_t N,
-    class Key,
-    class Value,
-    class Hash = HardenedHash<StrongHash>,
-    class Pred = std::equal_to<Key>,
-    class Allocator = std::allocator<std::pair<Key const, Value>>>
-using HardenedPartitionedHashMap = PartitionedUnorderedMap<N, Key, Value, Hash, Pred, Allocator>;
 
 template <
     class Key,
