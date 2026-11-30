@@ -10,7 +10,6 @@ namespace xrpl {
 using TreeNodeCache = TaggedCache<
     UInt256,
     SHAMapTreeNode,
-    /*IsKeyCache*/ false,
     intr_ptr::SharedWeakUnionPtr<SHAMapTreeNode>,
     SHAMapTreeNodePtr>;
 }  // namespace xrpl
