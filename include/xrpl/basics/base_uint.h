@@ -5,8 +5,8 @@
 
 #pragma once
 
+#include <xrpl/basics/extract.h>
 #include <xrpl/basics/hardened_hash.h>
-#include <xrpl/basics/partitioned_unordered_map.h>  // IWUY: needed for extract<>
 #include <xrpl/basics/strHex.h>
 #include <xrpl/beast/hash/hash_append.h>
 #include <xrpl/beast/utility/Zero.h>

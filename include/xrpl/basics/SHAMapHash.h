@@ -1,7 +1,7 @@
 #pragma once
 
 #include <xrpl/basics/base_uint.h>
-#include <xrpl/basics/partitioned_unordered_map.h>
+#include <xrpl/basics/extract.h>
 
 #include <cstddef>
 #include <ostream>

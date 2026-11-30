@@ -214,7 +214,6 @@ struct IntrusiveTaggedCacheTest : public TaggedCacheTestBase
     using IntrPtrCache = TaggedCache<
         Key,
         TestRefCountObject,
-        /*IsKeyCache*/ false,
         intr_ptr::SharedWeakUnionPtr<TestRefCountObject>,
         intr_ptr::SharedPtr<TestRefCountObject>>;
 
