@@ -47,6 +47,7 @@ Database::Database(
     if (earliestLedgerSeq_ < 1)
         Throw<std::runtime_error>("Invalid earliest_seq");
 
+    // The largest request bundle we are willing to accept.
     if (requestBundle_ < 1 || requestBundle_ > 64)
         Throw<std::runtime_error>("Invalid rq_bundle");
 
@@ -58,7 +59,8 @@ Database::Database(
 
                 beast::setCurrentThreadName("db prefetch #" + std::to_string(i));
 
-                decltype(read_) read;
+                std::vector<decltype(read_)::node_type> read;
+                read.reserve(requestBundle_);
 
                 while (true)
                 {
@@ -81,18 +83,17 @@ Database::Database(
                         // extract multiple object at a time to minimize the
                         // overhead of acquiring the mutex.
                         for (int cnt = 0; !read_.empty() && cnt != requestBundle_; ++cnt)
-                            read.insert(read_.extract(read_.begin()));
+                            read.push_back(read_.extract(read_.begin()));
                     }
 
-                    for (auto it = read.begin(); it != read.end(); ++it)
+                    for (auto const& node : read)
                     {
                         XRPL_ASSERT(
-                            !it->second.empty(),
-                            "xrpl::node_store::Database::Database : non-empty "
-                            "data");
+                            !node.mapped().empty(),
+                            "xrpl::node_store::Database::Database : non-empty data");
 
-                        auto const& hash = it->first;
-                        auto const& data = it->second;
+                        auto const& hash = node.key();
+                        auto const& data = node.mapped();
                         auto const seqn = data[0].first;
 
                         auto const obj = fetchNodeObject(hash, seqn, FetchType::Async);
@@ -205,15 +206,39 @@ Database::asyncFetch(
     std::uint32_t ledgerSeq,
     std::function<void(std::shared_ptr<NodeObject> const&)>&& cb)
 {
+    if (!isStopping())
     {
-        std::scoped_lock const lock(readLock_);
+        // Allocate memory before locking.
+        auto node = [&] {
+            decltype(read_) one;
+            one[hash].emplace_back(ledgerSeq, std::move(cb));
+            return one.extract(one.begin());
+        }();
 
-        if (!isStopping())
+        bool queued = false;
+
+        if (std::scoped_lock const lock(readLock_); !isStopping())
         {
-            read_[hash].emplace_back(ledgerSeq, std::move(cb));
+            if (auto result = read_.insert(std::move(node)); !result.inserted)
+            {
+                // The hash is already queued: add this request to its entry.
+                result.position->second.push_back(std::move(result.node.mapped().front()));
+
+                // Hand the node back, so that it is freed after the lock.
+                node = std::move(result.node);
+            }
+
+            queued = true;
+        }
+
+        if (queued)
+        {
             readCondVar_.notify_one();
             return;
         }
+
+        // The queue closed while the node was being built.
+        cb = std::move(node.mapped().front().second);
     }
 
     // The queue is closed. Complete the read here, with the lock released.
