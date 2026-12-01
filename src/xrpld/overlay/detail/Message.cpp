@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <mutex>
 #include <optional>
+#include <span>
 #include <vector>
 
 namespace xrpl {
@@ -103,21 +104,28 @@ Message::compress()
 
     if (compressible)
     {
-        auto payload = static_cast<void const*>(buffer_.data() + kHeaderBytes);
+        static constexpr auto kAlgorithm = Algorithm::LZ4;
 
-        auto const compressedSize = xrpl::compression::compress(
-            payload,
-            messageBytes,
-            [&](std::size_t inSize) {  // size of required compressed buffer
-                bufferCompressed_.resize(inSize + kHeaderBytesCompressed);
-                return (bufferCompressed_.data() + kHeaderBytesCompressed);
-            });
+        auto const payload = std::span<std::uint8_t const>{buffer_}.subspan(kHeaderBytes);
+
+        // Room for the header, and for the largest result compression can have
+        auto const bound = compression::compressBound(kAlgorithm, messageBytes);
+        if (!bound)
+            return;
+
+        bufferCompressed_.resize(kHeaderBytesCompressed + *bound);
+
+        // A payload that cannot be compressed counts as one that did not shrink
+        auto unused = std::span<std::uint8_t>{bufferCompressed_}.subspan(kHeaderBytesCompressed);
+        auto const compressedSize = compression::compress(kAlgorithm, payload, unused)
+            ? *bound - unused.size()
+            : messageBytes;
 
         if (compressedSize < (messageBytes - (kHeaderBytesCompressed - kHeaderBytes)))
         {
             bufferCompressed_.resize(kHeaderBytesCompressed + compressedSize);
             // NOLINTNEXTLINE(readability-suspicious-call-argument)
-            setHeader(bufferCompressed_.data(), compressedSize, type, Algorithm::LZ4, messageBytes);
+            setHeader(bufferCompressed_.data(), compressedSize, type, kAlgorithm, messageBytes);
         }
         else
         {
