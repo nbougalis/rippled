@@ -8,6 +8,8 @@
 #include <xrpl/nodestore/Scheduler.h>
 #include <xrpl/nodestore/Types.h>
 
+#include <boost/smart_ptr/intrusive_ptr.hpp>
+
 #include <cstddef>
 #include <functional>
 #include <memory>
@@ -45,13 +47,13 @@ public:
     }
 
     Status
-    fetch(UInt256 const&, std::shared_ptr<NodeObject>*) override
+    fetch(UInt256 const&, boost::intrusive_ptr<NodeObject>*) override
     {
         return Status::NotFound;
     }
 
     void
-    store(std::shared_ptr<NodeObject> const& object) override
+    store(boost::intrusive_ptr<NodeObject> const& object) override
     {
     }
 
@@ -66,7 +68,7 @@ public:
     }
 
     void
-    forEach(std::function<void(std::shared_ptr<NodeObject>)> f) override
+    forEach(std::function<void(boost::intrusive_ptr<NodeObject>)> f) override
     {
     }
 

@@ -185,7 +185,7 @@ SHAMap::fetchNodeFromDB(SHAMapHash const& hash) const
 }
 
 SHAMapTreeNodePtr
-SHAMap::finishFetch(SHAMapHash const& hash, std::shared_ptr<NodeObject> const& object) const
+SHAMap::finishFetch(SHAMapHash const& hash, boost::intrusive_ptr<NodeObject> const& object) const
 {
     XRPL_ASSERT(backed_, "xrpl::SHAMap::finishFetch : is backed");
 
@@ -208,7 +208,7 @@ SHAMap::finishFetch(SHAMapHash const& hash, std::shared_ptr<NodeObject> const& o
             return {};
         }
 
-        auto node = SHAMapTreeNode::makeFromPrefix(makeSlice(object->getData()), hash);
+        auto node = SHAMapTreeNode::makeFromPrefix(makeSlice(object->data()), hash);
         if (node)
             canonicalize(hash, node);
         return node;
@@ -415,7 +415,8 @@ SHAMap::descendAsync(
             f_.db().asyncFetch(
                 hash.asUInt256(),
                 ledgerSeq(),
-                [this, hash, cb{std::move(callback)}](std::shared_ptr<NodeObject> const& object) {
+                [this, hash, cb{std::move(callback)}](
+                    boost::intrusive_ptr<NodeObject> const& object) {
                     auto const node = finishFetch(hash, object);
                     cb(node, hash);
                 });

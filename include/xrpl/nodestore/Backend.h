@@ -5,6 +5,8 @@
 #include <xrpl/nodestore/NodeObject.h>
 #include <xrpl/nodestore/Types.h>
 
+#include <boost/smart_ptr/intrusive_ptr.hpp>
+
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -99,7 +101,7 @@ public:
      * @return The result of the operation.
      */
     virtual Status
-    fetch(UInt256 const& hash, std::shared_ptr<NodeObject>* pObject) = 0;
+    fetch(UInt256 const& hash, boost::intrusive_ptr<NodeObject>* pObject) = 0;
 
     /**
      * Store a single object.
@@ -109,7 +111,7 @@ public:
      * @param object The object to store.
      */
     virtual void
-    store(std::shared_ptr<NodeObject> const& object) = 0;
+    store(boost::intrusive_ptr<NodeObject> const& object) = 0;
 
     /**
      * Store a group of objects.
@@ -130,7 +132,7 @@ public:
      * @see Database::importDatabase
      */
     virtual void
-    forEach(std::function<void(std::shared_ptr<NodeObject>)> f) = 0;
+    forEach(std::function<void(boost::intrusive_ptr<NodeObject>)> f) = 0;
 
     /**
      * Estimate the number of write operations pending.
@@ -161,6 +163,115 @@ public:
      */
     [[nodiscard]] virtual int
     fdRequired() const = 0;
+};
+
+/**
+ * Growable buffer with SBO support satisfying the BufferFactory concept.
+ *
+ * @warning The existing contents of the buffer may be lost across memory
+ *          allocation requests.
+ *
+ * @note This class is intended for use as a function-local. It cannot be
+ *       copied or moved.
+ */
+class ScratchBuffer
+{
+    /**
+     * The size of the inline storage buffer.
+     */
+    static constexpr std::size_t kFixedSize = 4096;
+
+    /**
+     * The heap buffer for this object, if any.
+     */
+    std::unique_ptr<std::uint8_t[]> heap_;
+
+    /**
+     * The size that the caller has requested.
+     */
+    std::size_t size_ = 0;
+
+    /**
+     * The size that we have available. Always >= size_.
+     */
+    std::size_t capacity_ = kFixedSize;
+
+    /**
+     * The internal buffer for this object. The alignas is important.
+     *
+     * @note This is deliberately left uninitialized: zeroing it on every
+     *       use would impose an unnecessary cost.
+     */
+    alignas(std::max_align_t) std::uint8_t local_[kFixedSize];
+
+public:
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init,modernize-use-equals-default)
+    ScratchBuffer() noexcept
+    {
+    }
+
+    ScratchBuffer(ScratchBuffer const&) = delete;
+    ScratchBuffer&
+    operator=(ScratchBuffer const&) = delete;
+
+    ScratchBuffer(ScratchBuffer&&) = delete;
+    ScratchBuffer&
+    operator=(ScratchBuffer&&) = delete;
+
+    /**
+     * Returns the number of bytes that are available to the caller.
+     *
+     * @note This may be less than the capacity, but it is a contract
+     *       violation for the caller to use any of the excess, since
+     *       the capacity of the buffer is an implementation detail.
+     */
+    [[nodiscard]] std::size_t
+    size() const noexcept
+    {
+        return size_;
+    }
+
+    /**
+     * Returns the buffer associated with this object.
+     *
+     * @note The returned pointer will remain valid at least until the next
+     *       call to operator().
+     *
+     * @return A non-null pointer that can hold at least @ref size() bytes.
+     */
+    [[nodiscard]] std::uint8_t*
+    get() noexcept
+    {
+        if (auto* const ret = heap_.get(); ret != nullptr)
+            return ret;
+
+        return local_;
+    }
+
+    /**
+     * Request the buffer to be at least the given size.
+     *
+     * The call may or may not resize the buffer, depending on whether the
+     * request can be satisfied without reallocations.
+     *
+     * @warning Any buffer pointers previously returned from this function
+     *          or by @ref get() should be considered invalidated and must
+     *          not be accessed.
+     *
+     * @return A pointer that can hold at least @ref size() bytes.
+     */
+    void*
+    operator()(std::size_t size)
+    {
+        if (size > capacity_)
+        {
+            heap_ = std::make_unique_for_overwrite<std::uint8_t[]>(size);
+            capacity_ = size;
+        }
+
+        size_ = size;
+        return get();
+    }
 };
 
 }  // namespace xrpl::node_store

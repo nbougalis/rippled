@@ -10,6 +10,8 @@
 #include <xrpl/nodestore/NodeObject.h>
 #include <xrpl/nodestore/Types.h>
 
+#include <boost/smart_ptr/intrusive_ptr.hpp>
+
 #include <gtest/gtest.h>
 #include <helpers/TestSink.h>
 #include <nodestore/TestBase.h>
@@ -159,8 +161,8 @@ TEST_P(BackendTypeTest, concurrent_store_and_fetch)
         // thread after join to avoid relying on cross-thread assertion support.
         std::atomic<std::size_t> mismatches{0};
         parallelFor(batch.size(), numThreads, [&](std::size_t i) {
-            std::shared_ptr<NodeObject> result;
-            if (backend->fetch(batch[i]->getHash(), &result) != Status::Ok || !result ||
+            boost::intrusive_ptr<NodeObject> result;
+            if (backend->fetch(batch[i]->key(), &result) != Status::Ok || !result ||
                 !isSame(result, batch[i]))
             {
                 ++mismatches;

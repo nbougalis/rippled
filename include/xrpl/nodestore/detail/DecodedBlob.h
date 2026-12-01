@@ -1,15 +1,19 @@
 #pragma once
 
 #include <xrpl/basics/base_uint.h>
+#include <xrpl/basics/safe_cast.h>
 #include <xrpl/nodestore/NodeObject.h>
 
-#include <memory>
-#include <optional>
+#include <boost/smart_ptr/intrusive_ptr.hpp>
+
+#include <cstddef>
+#include <cstdint>
+#include <span>
 
 namespace xrpl::node_store {
 
 /**
- * Parsed key/value blob into NodeObject components.
+ * Convert a key and an associated blob into a NodeObject.
  *
  * This will extract the information required to construct a NodeObject. It
  * also does consistency checking and returns the result, so it is possible
@@ -17,38 +21,40 @@ namespace xrpl::node_store {
  * all forms of corruption are detected so further analysis will be needed
  * to eliminate false negatives.
  *
+ * The data format is:
+ *
+ * | Bytes   | Contents                    |
+ * |--------:|-----------------------------|
+ * | 0...7   | Unused                      |
+ * | 8       | One of NodeObjectType       |
+ * | 9...end | The body of the object data |
+ *
  * @note This defines the database format of a NodeObject!
+ *
+ * @param key The key of the object.
+ * @param data The blob, in database format.
+ * @param size The size of the blob, in bytes.
+ * @return The object, or nullptr if the blob could not be decoded.
  */
-class DecodedBlob
+[[nodiscard]] inline boost::intrusive_ptr<NodeObject>
+decodeNodeObject(UInt256 const& key, void const* data, std::size_t size)
 {
-public:
-    /**
-     * Construct the decoded blob from raw data.
-     */
-    DecodedBlob(std::optional<uint256> key, void const* value, int valueBytes);
+    if (size <= 9)
+        return {};
 
-    /**
-     * Determine if the decoding was successful.
-     */
-    [[nodiscard]] bool
-    wasOk() const noexcept
+    auto const* p = static_cast<std::uint8_t const*>(data);
+    auto const type = safeCast<NodeObjectType>(p[8]);
+
+    switch (type)
     {
-        return success_;
+        case NodeObjectType::Unknown:
+        case NodeObjectType::Ledger:
+        case NodeObjectType::AccountNode:
+        case NodeObjectType::TransactionNode:
+            return NodeObject::createObject(type, std::span{p + 9, size - 9}, key);
+        default:
+            return {};
     }
-
-    /**
-     * Create a NodeObject from this data.
-     */
-    std::shared_ptr<NodeObject>
-    createObject();
-
-private:
-    bool success_{false};
-
-    uint256 key_;
-    NodeObjectType objectType_{NodeObjectType::Unknown};
-    unsigned char const* objectData_{nullptr};
-    int dataBytes_ = 0;
-};
+}
 
 }  // namespace xrpl::node_store

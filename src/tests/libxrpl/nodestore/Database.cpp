@@ -12,6 +12,8 @@
 #include <xrpl/nodestore/Types.h>
 #include <xrpl/protocol/SystemParameters.h>
 
+#include <boost/smart_ptr/intrusive_ptr.hpp>
+
 #include <gtest/gtest.h>
 #include <helpers/TestSink.h>
 #include <nodestore/TestBase.h>
@@ -258,7 +260,7 @@ TEST(NodeStoreDatabase, stop_completes_every_read_once)
     }};
 
     // The first read parks the read thread inside its callback until the test releases it.
-    db->asyncFetch(UInt256{1}, 1, [&](std::shared_ptr<NodeObject> const& object) {
+    db->asyncFetch(UInt256{1}, 1, [&](boost::intrusive_ptr<NodeObject> const& object) {
         entered = true;
         while (!released)
             std::this_thread::sleep_for(std::chrono::milliseconds{1});
@@ -269,7 +271,7 @@ TEST(NodeStoreDatabase, stop_completes_every_read_once)
     ASSERT_TRUE(waitFor([&] { return entered.load(); }));
 
     // With the thread parked, this read stays in the queue.
-    db->asyncFetch(UInt256{2}, 1, [&](std::shared_ptr<NodeObject> const& object) {
+    db->asyncFetch(UInt256{2}, 1, [&](boost::intrusive_ptr<NodeObject> const& object) {
         queued.null = !object;
         ++queued.calls;
     });
@@ -281,7 +283,7 @@ TEST(NodeStoreDatabase, stop_completes_every_read_once)
     EXPECT_TRUE(queued.null);
 
     // A read posted after the queue closed completes at once, on the caller's thread.
-    db->asyncFetch(UInt256{3}, 1, [&](std::shared_ptr<NodeObject> const& object) {
+    db->asyncFetch(UInt256{3}, 1, [&](boost::intrusive_ptr<NodeObject> const& object) {
         late.null = !object;
         ++late.calls;
     });
