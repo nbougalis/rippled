@@ -6,6 +6,7 @@
 #include <xrpl/basics/base_uint.h>
 #include <xrpl/basics/chrono.h>
 #include <xrpl/basics/contract.h>
+#include <xrpl/basics/safe_cast.h>
 #include <xrpl/beast/utility/Journal.h>
 #include <xrpl/beast/utility/instrumentation.h>
 #include <xrpl/config/BasicConfig.h>
@@ -44,6 +45,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -108,7 +110,6 @@ parseSection(Section const& section)
  */
 class TrustedVotes
 {
-private:
     // Associates each trusted validator's NodeID, which a signing key rotation
     // does not change, with the last votes we saw from them and an expiration
     // for that record.
@@ -123,6 +124,7 @@ private:
          */
         std::optional<NetClock::TimePoint> timeout;
     };
+
     HashMap<NodeID, UpvotesAndTimeout> recordedVotes_;
 
 public:
@@ -230,60 +232,63 @@ public:
         }
 
         // Now remove any expired records from recordedVotes_.
-        std::ranges::for_each(
-            recordedVotes_,
-            [&closeTime, newTimeout, &j](decltype(recordedVotes_)::value_type& votes) {
-                auto const nodeHuman = to_string(votes.first);
-                if (!votes.second.timeout)
-                {
-                    XRPL_ASSERT(
-                        votes.second.upVotes.empty(),
-                        "xrpl::TrustedVotes::recordVotes : received no "
-                        "upvotes");
-                    JLOG(j.debug()) << "recordVotes: Have not received any "
-                                       "amendment votes from "
-                                    << nodeHuman << " since last timeout or startup";
-                }
-                else if (closeTime > votes.second.timeout)
-                {
-                    JLOG(j.debug()) << "recordVotes: Timeout: Clearing votes from " << nodeHuman;
-                    votes.second.timeout.reset();
-                    votes.second.upVotes.clear();
-                }
-                else if (votes.second.timeout != newTimeout)
-                {
-                    XRPL_ASSERT(
-                        votes.second.timeout < newTimeout,
-                        "xrpl::TrustedVotes::recordVotes : votes not "
-                        "expired");
-                    using namespace std::chrono;
-                    auto const age = duration_cast<minutes>(newTimeout - *votes.second.timeout);
-                    JLOG(j.debug()) << "recordVotes: Using " << age.count()
-                                    << "min old cached votes from " << nodeHuman;
-                }
-            });
+        for (auto& [nodeID, record] : recordedVotes_)
+        {
+            auto const nodeHuman = to_string(nodeID);
+
+            if (!record.timeout)
+            {
+                XRPL_ASSERT(
+                    record.upVotes.empty(),
+                    "xrpl::TrustedVotes::recordVotes : received no "
+                    "upvotes");
+
+                JLOG(j.debug()) << "recordVotes: Have not received any "
+                                   "amendment votes from "
+                                << nodeHuman << " since last timeout or startup";
+            }
+            else if (closeTime > record.timeout)
+            {
+                JLOG(j.debug()) << "recordVotes: Timeout: Clearing votes from " << nodeHuman;
+                record.timeout.reset();
+                record.upVotes.clear();
+            }
+            else if (record.timeout != newTimeout)
+            {
+                XRPL_ASSERT(
+                    record.timeout < newTimeout,
+                    "xrpl::TrustedVotes::recordVotes : votes not "
+                    "expired");
+
+                auto const age = duration_cast<std::chrono::minutes>(newTimeout - *record.timeout);
+                JLOG(j.debug()) << "recordVotes: Using " << age.count()
+                                << "min old cached votes from " << nodeHuman;
+            }
+        }
     }
 
     // Return the information needed by AmendmentSet to determine votes.
     //
     // Call with AmendmentTable::mutex_ locked.
-    [[nodiscard]] std::pair<int, HashMap<UInt256, int>>
+    [[nodiscard]] std::pair<std::uint32_t, HashMap<UInt256, std::uint32_t>>
     getVotes(Rules const& rules, std::scoped_lock<std::mutex> const& lock) const
     {
-        HashMap<UInt256, int> ret;
-        int available = 0;
+        std::uint32_t available = 0;
+        HashMap<UInt256, std::uint32_t> ret;
+
         for (auto& validatorVotes : recordedVotes_)
         {
             XRPL_ASSERT(
                 validatorVotes.second.timeout || validatorVotes.second.upVotes.empty(),
                 "xrpl::TrustedVotes::getVotes : valid votes");
+
             if (validatorVotes.second.timeout)
                 ++available;
+
             for (UInt256 const& amendment : validatorVotes.second.upVotes)
-            {
-                ret[amendment] += 1;
-            }
+                ++ret[amendment];
         }
+
         return {available, ret};
     }
 };
@@ -321,18 +326,25 @@ struct AmendmentState
     explicit AmendmentState() = default;
 };
 
+// Just making sure that these values are sane.
+static_assert(
+    kAmendmentMajorityCalcThreshold.num != 0 &&
+    std::in_range<std::uint32_t>(kAmendmentMajorityCalcThreshold.num) &&
+    std::in_range<std::uint32_t>(kAmendmentMajorityCalcThreshold.den));
+
 /**
  * The status of all amendments requested in a given window.
  */
 class AmendmentSet
 {
-private:
     // How many yes votes each amendment received
-    HashMap<UInt256, int> votes_;
+    HashMap<UInt256, std::uint32_t> votes_;
+
     // number of trusted validations
-    int trustedValidations_ = 0;
-    // number of votes needed
-    int threshold_ = 0;
+    std::uint32_t trustedValidations_ = 0;
+
+    // number of votes needed; never 0.
+    std::uint32_t threshold_;
 
 public:
     AmendmentSet(
@@ -341,53 +353,54 @@ public:
         std::scoped_lock<std::mutex> const& lock)
     {
         // process validations for ledger before flag ledger.
-        auto [trustedCount, newVotes] = trustedVotes.getVotes(rules, lock);
+        std::tie(trustedValidations_, votes_) = trustedVotes.getVotes(rules, lock);
 
-        trustedValidations_ = trustedCount;
-        votes_.swap(newVotes);
-
-        threshold_ = std::max(
-            1L,
-            static_cast<long>(
-                (trustedValidations_ * kAmendmentMajorityCalcThreshold.num) /
-                kAmendmentMajorityCalcThreshold.den));
+        threshold_ = std::max<std::uint32_t>(
+            1,
+            (trustedValidations_ *
+             checkedCast<std::uint32_t>(kAmendmentMajorityCalcThreshold.num)) /
+                checkedCast<std::uint32_t>(kAmendmentMajorityCalcThreshold.den));
     }
 
     [[nodiscard]] bool
     passes(UInt256 const& amendment) const
     {
-        auto const& it = votes_.find(amendment);
+        XRPL_ASSERT(
+            threshold_ != 0,
+            "xrpl::AmendmentSet::passes : The amendment activation threshold "
+            "must be at least 1");
 
-        if (it == votes_.end())
-            return false;
+        if (auto const& it = votes_.find(amendment); it != votes_.end())
+        {
+            // We need special handling for the single validator case, because
+            // if the threshold is also 1, then an amendment could never get
+            // activated.
+            if (trustedValidations_ == 1)
+                return it->second >= threshold_;
 
-        // One validator is an exception, otherwise it is not possible
-        // to gain majority.
-        if (trustedValidations_ == 1)
-            return it->second >= threshold_;
+            return it->second > threshold_;
+        }
 
-        return it->second > threshold_;
+        return false;
     }
 
-    [[nodiscard]] int
+    [[nodiscard]] std::uint32_t
     votes(UInt256 const& amendment) const
     {
-        auto const& it = votes_.find(amendment);
+        if (auto const& it = votes_.find(amendment); it != votes_.end())
+            return it->second;
 
-        if (it == votes_.end())
-            return 0;
-
-        return it->second;
+        return 0;
     }
 
-    [[nodiscard]] int
-    trustedValidations() const
+    [[nodiscard]] std::uint32_t
+    trustedValidations() const noexcept
     {
         return trustedValidations_;
     }
 
-    [[nodiscard]] int
-    threshold() const
+    [[nodiscard]] std::uint32_t
+    threshold() const noexcept
     {
         return threshold_;
     }
@@ -848,7 +861,6 @@ AmendmentTableImpl::doVoting(
         if (enabledAmendments.contains(entry.first))
         {
             JLOG(j_.trace()) << entry.first << ": amendment already enabled";
-
             continue;
         }
 
@@ -989,15 +1001,11 @@ AmendmentTableImpl::injectJson(
 
     if (!fs.enabled && lastVote_ && isAdmin)
     {
-        auto const votesTotal = lastVote_->trustedValidations();
-        auto const votesNeeded = lastVote_->threshold();
-        auto const votesFor = lastVote_->votes(id);
+        v[jss::count] = lastVote_->votes(id);
+        v[jss::validations] = lastVote_->trustedValidations();
 
-        v[jss::count] = votesFor;
-        v[jss::validations] = votesTotal;
-
-        if (votesNeeded != 0)
-            v[jss::threshold] = votesNeeded;
+        if (auto const threshold = lastVote_->threshold(); threshold != 0)
+            v[jss::threshold] = threshold;
     }
 }
 
