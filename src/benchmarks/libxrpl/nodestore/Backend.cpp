@@ -4,6 +4,8 @@
 #include <xrpl/nodestore/NodeObject.h>
 #include <xrpl/nodestore/Types.h>
 
+#include <boost/smart_ptr/intrusive_ptr.hpp>
+
 #include <benchmark/benchmark.h>
 #include <benchmarks/libxrpl/nodestore/NodeStoreBench.h>
 
@@ -35,7 +37,7 @@ struct RunState
     Batch recent;                             ///< prefix-1 objects in the "future" key space
     std::vector<UInt256> missing;             ///< prefix-2 keys that are never stored
     std::vector<std::size_t> shuffle;         ///< [0, poolSize) permutation for random-like access
-    std::size_t avgPayload = 0;               ///< mean getData().size() over `present`
+    std::size_t avgPayload = 0;               ///< mean size() over `present`
 
     void
     release()
@@ -107,8 +109,8 @@ Workload const kFetch{
     .iterate =
         [](IterateContext const& ctx) {
             auto const& [rs, backend, index, poolSize] = ctx;
-            std::shared_ptr<NodeObject> result;
-            backend.fetch(rs.present[index % poolSize]->getHash(), &result);
+            boost::intrusive_ptr<NodeObject> result;
+            backend.fetch(rs.present[index % poolSize]->key(), &result);
             benchmark::DoNotOptimize(result);
         },
     .reportBytes = true,
@@ -121,7 +123,7 @@ Workload const kMissing{
     .iterate =
         [](IterateContext const& ctx) {
             auto const& [rs, backend, index, poolSize] = ctx;
-            std::shared_ptr<NodeObject> result;
+            boost::intrusive_ptr<NodeObject> result;
             backend.fetch(rs.missing[index % poolSize], &result);
             benchmark::DoNotOptimize(result);
         },
@@ -142,7 +144,7 @@ Workload const kMixed{
     .iterate =
         [](IterateContext const& ctx) {
             auto const& [rs, backend, index, poolSize] = ctx;
-            std::shared_ptr<NodeObject> result;
+            boost::intrusive_ptr<NodeObject> result;
             auto const pick = rs.shuffle[index % poolSize];
             if (index % kMissRatio == 0)
             {
@@ -150,7 +152,7 @@ Workload const kMixed{
             }
             else
             {
-                backend.fetch(rs.present[pick]->getHash(), &result);
+                backend.fetch(rs.present[pick]->key(), &result);
             }
             benchmark::DoNotOptimize(result);
         },
@@ -176,12 +178,12 @@ Workload const kWork{
             auto const slot = index % poolSize;
             auto const pick = rs.shuffle[slot];
 
-            std::shared_ptr<NodeObject> historical;
-            backend.fetch(rs.present[pick]->getHash(), &historical);
+            boost::intrusive_ptr<NodeObject> historical;
+            backend.fetch(rs.present[pick]->key(), &historical);
             benchmark::DoNotOptimize(historical);
 
-            std::shared_ptr<NodeObject> recent;
-            backend.fetch(rs.recent[pick]->getHash(), &recent);
+            boost::intrusive_ptr<NodeObject> recent;
+            backend.fetch(rs.recent[pick]->key(), &recent);
             benchmark::DoNotOptimize(recent);
 
             backend.store(rs.recent[slot]);

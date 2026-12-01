@@ -1,6 +1,5 @@
 #pragma once
 
-#include <xrpl/basics/Blob.h>
 #include <xrpl/basics/base_uint.h>
 #include <xrpl/beast/utility/Journal.h>
 #include <xrpl/nodestore/Backend.h>
@@ -9,11 +8,14 @@
 #include <xrpl/nodestore/NodeObject.h>
 #include <xrpl/nodestore/Scheduler.h>
 
+#include <boost/smart_ptr/intrusive_ptr.hpp>
+
 #include <atomic>
 #include <cstdint>
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <span>
 #include <string>
 
 namespace xrpl::node_store {
@@ -62,7 +64,11 @@ public:
     }
 
     void
-    store(NodeObjectType type, Blob&& data, UInt256 const& hash, std::uint32_t) override;
+    store(
+        NodeObjectType type,
+        std::span<std::uint8_t const> data,
+        UInt256 const& hash,
+        std::uint32_t) override;
 
     void
     sync() override;
@@ -86,12 +92,12 @@ private:
     std::atomic<bool> rotationInFlight_{false};
     std::atomic<std::uint64_t> copyForwardCount_{0};
 
-    std::shared_ptr<NodeObject>
+    boost::intrusive_ptr<NodeObject>
     fetchNodeObject(UInt256 const& hash, std::uint32_t, FetchReport& fetchReport, bool duplicate)
         override;
 
     void
-    forEach(std::function<void(std::shared_ptr<NodeObject>)> f) override;
+    forEach(std::function<void(boost::intrusive_ptr<NodeObject>)> f) override;
 };
 
 }  // namespace xrpl::node_store

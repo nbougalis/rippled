@@ -884,7 +884,7 @@ private:
 
     // fetch from DB helper function
     SHAMapTreeNodePtr
-    finishFetch(SHAMapHash const& hash, std::shared_ptr<NodeObject> const& object) const;
+    finishFetch(SHAMapHash const& hash, boost::intrusive_ptr<NodeObject> const& object) const;
 };
 
 inline void

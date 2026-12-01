@@ -1,10 +1,8 @@
 #pragma once
 
-#include <xrpl/basics/Blob.h>
-#include <xrpl/basics/TaggedCache.h>
 #include <xrpl/basics/base_uint.h>
-#include <xrpl/basics/chrono.h>
 #include <xrpl/basics/contract.h>
+#include <xrpl/basics/safe_cast.h>
 #include <xrpl/beast/utility/Journal.h>
 #include <xrpl/beast/utility/instrumentation.h>
 #include <xrpl/config/BasicConfig.h>
@@ -13,13 +11,16 @@
 #include <xrpl/nodestore/Database.h>
 #include <xrpl/nodestore/NodeObject.h>
 #include <xrpl/nodestore/Scheduler.h>
+#include <xrpl/nodestore/detail/DatabaseCache.h>
 
-#include <chrono>
+#include <boost/smart_ptr/intrusive_ptr.hpp>
+
 #include <cstdint>
 #include <functional>
 #include <memory>
-#include <optional>
+#include <span>
 #include <stdexcept>
+#include <string>
 #include <utility>
 
 namespace xrpl::node_store {
@@ -38,34 +39,22 @@ public:
         std::shared_ptr<Backend> backend,
         Section const& config,
         beast::Journal j)
-        : Database(scheduler, readThreads, config, j), backend_(std::move(backend))
+        : Database(scheduler, readThreads, config, j)
+        , cache_(
+              j,
+              [&config]() -> std::uint32_t {
+                  if (!config.exists(Keys::kCacheSize))
+                      return 0;
+
+                  auto const cs = get<int>(config, Keys::kCacheSize);
+
+                  if (!std::in_range<std::uint32_t>(cs))
+                      Throw<std::runtime_error>("Specified negative value for cache_size");
+
+                  return checkedCast<std::uint32_t>(cs);
+              }())
+        , backend_(std::move(backend))
     {
-        std::optional<int> cacheSize, cacheAge;
-
-        if (config.exists(Keys::kCacheSize))
-        {
-            cacheSize = get<int>(config, Keys::kCacheSize);
-            if (cacheSize.value() < 0)
-                Throw<std::runtime_error>("Specified negative value for cache_size");
-        }
-
-        if (config.exists(Keys::kCacheAge))
-        {
-            cacheAge = get<int>(config, Keys::kCacheAge);
-            if (cacheAge.value() < 0)
-                Throw<std::runtime_error>("Specified negative value for cache_age");
-        }
-
-        if (cacheSize.has_value() || cacheAge.has_value())
-        {
-            cache_ = std::make_shared<TaggedCache<UInt256, NodeObject>>(
-                "DatabaseNodeImp",
-                cacheSize.value_or(0),
-                std::chrono::minutes(cacheAge.value_or(0)),
-                stopwatch(),
-                j);
-        }
-
         XRPL_ASSERT(
             backend_,
             "xrpl::node_store::DatabaseNodeImp::DatabaseNodeImp : non-null "
@@ -96,7 +85,11 @@ public:
     }
 
     void
-    store(NodeObjectType type, Blob&& data, UInt256 const& hash, std::uint32_t) override;
+    store(
+        NodeObjectType type,
+        std::span<std::uint8_t const> data,
+        UInt256 const& hash,
+        std::uint32_t) override;
 
     bool
     isSameDB(std::uint32_t, std::uint32_t) override
@@ -115,24 +108,25 @@ public:
     asyncFetch(
         UInt256 const& hash,
         std::uint32_t ledgerSeq,
-        std::function<void(std::shared_ptr<NodeObject> const&)>&& callback) override;
+        std::function<void(boost::intrusive_ptr<NodeObject> const&)>&& callback) override;
 
     void
     sweep(SweepPool& pool) override;
 
 private:
-    // Cache for database objects. This cache is not always initialized. Check
-    // for null before using.
-    std::shared_ptr<TaggedCache<UInt256, NodeObject>> cache_;
+    // Cache for database objects. A cache that was not given a size holds
+    // nothing, so there is no need to check before using it.
+    NodeObjectCache cache_;
+
     // Persistent key/value storage
     std::shared_ptr<Backend> backend_;
 
-    std::shared_ptr<NodeObject>
+    boost::intrusive_ptr<NodeObject>
     fetchNodeObject(UInt256 const& hash, std::uint32_t, FetchReport& fetchReport, bool duplicate)
         override;
 
     void
-    forEach(std::function<void(std::shared_ptr<NodeObject>)> f) override
+    forEach(std::function<void(boost::intrusive_ptr<NodeObject>)> f) override
     {
         backend_->forEach(f);
     }

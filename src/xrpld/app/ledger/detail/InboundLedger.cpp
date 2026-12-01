@@ -11,7 +11,6 @@
 #include <xrpld/overlay/Overlay.h>
 #include <xrpld/overlay/PeerSet.h>
 
-#include <xrpl/basics/Blob.h>
 #include <xrpl/basics/Log.h>
 #include <xrpl/basics/Slice.h>
 #include <xrpl/basics/base_uint.h>
@@ -46,6 +45,7 @@
 #include <memory>
 #include <mutex>
 #include <random>
+#include <span>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -248,7 +248,7 @@ InboundLedger::tryDB(node_store::Database& srcDB)
         // FIXME: should we check/validate the prefix here?
         auto deserializePrefixedHeader = [](Slice data) { return deserializeHeader(data + 4); };
 
-        auto const makeLedger = [&, this](Blob const& data) {
+        auto const makeLedger = [&, this](std::span<std::uint8_t const> data) {
             JLOG(journal_.trace()) << "Ledger header found in fetch pack";
             Rules const rules{app_.config().features};
             ledger_ = std::make_shared<Ledger>(
@@ -273,7 +273,8 @@ InboundLedger::tryDB(node_store::Database& srcDB)
         {
             JLOG(journal_.trace()) << "Ledger header found in local store";
 
-            makeLedger(nodeObject->getData());
+            makeLedger(nodeObject->data());
+
             if (failed_)
                 return;
 
@@ -281,8 +282,8 @@ InboundLedger::tryDB(node_store::Database& srcDB)
             auto& dstDB{ledger_->stateMap().family().db()};
             if (std::addressof(dstDB) != std::addressof(srcDB))
             {
-                Blob blob{nodeObject->getData()};
-                dstDB.store(NodeObjectType::Ledger, std::move(blob), hash_, ledger_->header().seq);
+                dstDB.store(
+                    NodeObjectType::Ledger, nodeObject->data(), hash_, ledger_->header().seq);
             }
         }
         else

@@ -13,6 +13,7 @@
 
 #include <boost/beast/core/string.hpp>
 #include <boost/core/ignore_unused.hpp>
+#include <boost/smart_ptr/intrusive_ptr.hpp>
 
 #include <cstddef>
 #include <functional>
@@ -32,12 +33,11 @@ struct MemoryDB
 
     std::mutex mutex;
     bool open = false;
-    std::map<UInt256 const, std::shared_ptr<NodeObject>> table;
+    std::map<UInt256 const, boost::intrusive_ptr<NodeObject>> table;
 };
 
 class MemoryFactory : public Factory
 {
-private:
     std::mutex mutex_;
     std::map<std::string, MemoryDB, boost::beast::iless> map_;
     Manager& manager_;
@@ -82,9 +82,6 @@ registerMemoryFactory(Manager& manager)
 
 class MemoryBackend : public Backend
 {
-private:
-    using Map = std::map<UInt256 const, std::shared_ptr<NodeObject>>;
-
     std::string name_;
     beast::Journal const journal_;
     MemoryDB* db_{nullptr};
@@ -130,28 +127,28 @@ public:
     //--------------------------------------------------------------------------
 
     Status
-    fetch(UInt256 const& hash, std::shared_ptr<NodeObject>* pObject) override
+    fetch(UInt256 const& hash, boost::intrusive_ptr<NodeObject>* pObject) override
     {
         XRPL_ASSERT(db_, "xrpl::node_store::MemoryBackend::fetch : non-null database");
 
         std::scoped_lock const _(db_->mutex);
 
-        auto const iter = db_->table.find(hash);
-        if (iter == db_->table.end())
+        if (auto const iter = db_->table.find(hash); iter != db_->table.end())
         {
-            pObject->reset();
-            return Status::NotFound;
+            *pObject = iter->second;
+            return Status::Ok;
         }
-        *pObject = iter->second;
-        return Status::Ok;
+
+        pObject->reset();
+        return Status::NotFound;
     }
 
     void
-    store(std::shared_ptr<NodeObject> const& object) override
+    store(boost::intrusive_ptr<NodeObject> const& object) override
     {
         XRPL_ASSERT(db_, "xrpl::node_store::MemoryBackend::store : non-null database");
         std::scoped_lock const _(db_->mutex);
-        db_->table.emplace(object->getHash(), object);
+        db_->table.emplace(object->key(), object);
     }
 
     void
@@ -167,7 +164,7 @@ public:
     }
 
     void
-    forEach(std::function<void(std::shared_ptr<NodeObject>)> f) override
+    forEach(std::function<void(boost::intrusive_ptr<NodeObject>)> f) override
     {
         XRPL_ASSERT(db_, "xrpl::node_store::MemoryBackend::forEach : non-null database");
         for (auto const& e : db_->table)

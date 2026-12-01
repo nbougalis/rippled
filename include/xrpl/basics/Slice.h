@@ -6,9 +6,12 @@
 
 #include <algorithm>
 #include <array>
+#include <concepts>
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <limits>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -16,6 +19,15 @@
 #include <vector>
 
 namespace xrpl {
+
+namespace detail {
+
+template <class T>
+concept ByteLike =
+    std::same_as<std::remove_cv_t<T>, char> || std::same_as<std::remove_cv_t<T>, unsigned char> ||
+    std::same_as<std::remove_cv_t<T>, std::uint8_t>;
+
+}  // namespace detail
 
 /**
  * An immutable linear range of bytes.
@@ -26,7 +38,6 @@ namespace xrpl {
  */
 class Slice
 {
-private:
     std::uint8_t const* data_ = nullptr;
     std::size_t size_ = 0;
 
@@ -224,17 +235,25 @@ operator<<(Stream& s, Slice const& v)
 }
 
 template <class T, std::size_t N>
+    requires detail::ByteLike<T>
 Slice
 makeSlice(std::array<T, N> const& a)
-    requires(std::is_same_v<T, char> || std::is_same_v<T, unsigned char>)
+{
+    return Slice(a.data(), a.size());
+}
+
+template <class T, std::size_t N>
+    requires detail::ByteLike<T>
+Slice
+makeSlice(std::span<T, N> const& a)
 {
     return Slice(a.data(), a.size());
 }
 
 template <class T, class Alloc>
+    requires detail::ByteLike<T>
 Slice
 makeSlice(std::vector<T, Alloc> const& v)
-    requires(std::is_same_v<T, char> || std::is_same_v<T, unsigned char>)
 {
     return Slice(v.data(), v.size());
 }

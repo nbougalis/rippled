@@ -19,6 +19,8 @@
 #include <xrpl/nodestore/detail/DecodedBlob.h>
 #include <xrpl/nodestore/detail/EncodedBlob.h>
 
+#include <boost/smart_ptr/intrusive_ptr.hpp>
+
 #include <rocksdb/advanced_options.h>
 #include <rocksdb/cache.h>
 #include <rocksdb/compression_type.h>
@@ -41,6 +43,7 @@
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 namespace xrpl::node_store {
 
@@ -280,7 +283,7 @@ public:
     //--------------------------------------------------------------------------
 
     Status
-    fetch(UInt256 const& hash, std::shared_ptr<NodeObject>* pObject) override
+    fetch(UInt256 const& hash, boost::intrusive_ptr<NodeObject>* pObject) override
     {
         XRPL_ASSERT(db, "xrpl::node_store::RocksDBBackend::fetch : non-null database");
         pObject->reset();
@@ -296,13 +299,9 @@ public:
 
         if (getStatus.ok())
         {
-            DecodedBlob decoded(hash, string.data(), string.size());
+            *pObject = decodeNodeObject(hash, string.data(), string.size());
 
-            if (decoded.wasOk())
-            {
-                *pObject = decoded.createObject();
-            }
-            else
+            if (*pObject == nullptr)
             {
                 // Decoding failed, probably corrupted!
                 //
@@ -332,7 +331,7 @@ public:
     }
 
     void
-    store(std::shared_ptr<NodeObject> const& object) override
+    store(boost::intrusive_ptr<NodeObject> const& object) override
     {
         batch.store(object);
     }
@@ -370,7 +369,7 @@ public:
     }
 
     void
-    forEach(std::function<void(std::shared_ptr<NodeObject>)> f) override
+    forEach(std::function<void(boost::intrusive_ptr<NodeObject>)> f) override
     {
         XRPL_ASSERT(db, "xrpl::node_store::RocksDBBackend::forEach : non-null database");
         rocksdb::ReadOptions const options;
@@ -379,22 +378,17 @@ public:
 
         for (it->SeekToFirst(); it->Valid(); it->Next())
         {
-            if (it->key().size() == keyBytes && it->key().size() == uint256::size())
+            if (auto const key = uint256::fromRaw(std::span{it->key().data(), it->key().size()});
+                key && it->key().size() == keyBytes)
             {
-                DecodedBlob decoded(
-                    uint256::fromRaw(std::span{it->key().data(), it->key().size()}),
-                    it->value().data(),
-                    it->value().size());
+                if (auto decoded = decodeNodeObject(*key, it->value().data(), it->value().size()))
+                {
+                    f(std::move(decoded));
+                    continue;
+                }
 
-                if (decoded.wasOk())
-                {
-                    f(decoded.createObject());
-                }
-                else
-                {
-                    // Uh oh, corrupted data!
-                    JLOG(journal.fatal()) << "Corrupt NodeObject #" << it->key().ToString(true);
-                }
+                // Uh oh, corrupted data!
+                JLOG(journal.fatal()) << "Corrupt NodeObject #" << it->key().ToString(true);
             }
             else
             {
