@@ -1,15 +1,15 @@
 #include <xrpl/nodestore/detail/BatchWriter.h>
 
-#include <xrpl/beast/utility/instrumentation.h>
 #include <xrpl/nodestore/NodeObject.h>
 #include <xrpl/nodestore/Scheduler.h>
 #include <xrpl/nodestore/Types.h>
 
+#include <boost/smart_ptr/intrusive_ptr.hpp>
+
 #include <algorithm>
 #include <chrono>
-#include <memory>
 #include <mutex>
-#include <vector>
+#include <utility>
 
 namespace xrpl::node_store {
 
@@ -21,25 +21,37 @@ BatchWriter::BatchWriter(Callback& callback, Scheduler& scheduler)
 
 BatchWriter::~BatchWriter()
 {
-    waitForWriting();
+    // Block until any scheduled write task has fully drained.
+    std::unique_lock sl(writeMutex_);
+
+    while (writePending_)
+        writeCondition_.wait(sl);
 }
 
 void
-BatchWriter::store(std::shared_ptr<NodeObject> const& object)
+BatchWriter::store(boost::intrusive_ptr<NodeObject> object)
 {
-    std::unique_lock<decltype(writeMutex_)> sl(writeMutex_);
+    std::unique_lock sl(writeMutex_);
 
-    // If the batch has reached its limit, we wait
-    // until the batch writer is finished
+    // If the batch has reached its limit, we wait until the batch
+    // writer is finished:
     while (writeSet_.size() >= kBatchWritePreallocationSize)
         writeCondition_.wait(sl);
 
-    writeSet_.push_back(object);
+    writeSet_.emplace_back(std::move(object));
 
     if (!writePending_)
     {
         writePending_ = true;
 
+        // This is why we need to use a recursive mutex here: we hold the
+        // lock at this point, and if the scheduler cannot queue the task
+        // it will invoke performScheduledTask synchronously, which tries
+        // to acquire the mutex which we already hold.
+        //
+        // Long story short: do not move this call out from under the lock
+        // or downgrade the mutex without first addressing the synchronous
+        // fallback, otherwise we can deadlock or strand writes.
         scheduler_.scheduleTask(*this);
     }
 }
@@ -55,38 +67,31 @@ BatchWriter::getWriteLoad()
 void
 BatchWriter::performScheduledTask()
 {
-    writeBatch();
-}
-
-void
-BatchWriter::writeBatch()
-{
-    for (;;)
+    while (true)
     {
-        std::vector<std::shared_ptr<NodeObject>> set;
-
+        Batch set;
         set.reserve(kBatchWritePreallocationSize);
 
         {
             std::scoped_lock const sl(writeMutex_);
 
             writeSet_.swap(set);
-            XRPL_ASSERT(
-                writeSet_.empty(), "xrpl::node_store::BatchWriter::writeBatch : writes not set");
             writeLoad_ = set.size();
+
+            // This covers both the backpressured store case and the
+            // destructor waiting for writes to complete.
+            writeCondition_.notify_all();
 
             if (set.empty())
             {
                 writePending_ = false;
-                writeCondition_.notify_all();
-
-                // VFALCO NOTE Fix this function to not return from the middle
                 return;
             }
         }
 
         BatchWriteReport report{};
         report.writeCount = set.size();
+
         auto const before = std::chrono::steady_clock::now();
 
         callback_.writeBatch(set);
@@ -96,15 +101,6 @@ BatchWriter::writeBatch()
 
         scheduler_.onBatchWrite(report);
     }
-}
-
-void
-BatchWriter::waitForWriting()
-{
-    std::unique_lock<decltype(writeMutex_)> sl(writeMutex_);
-
-    while (writePending_)
-        writeCondition_.wait(sl);
 }
 
 }  // namespace xrpl::node_store

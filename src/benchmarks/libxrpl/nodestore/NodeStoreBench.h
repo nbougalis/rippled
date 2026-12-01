@@ -18,6 +18,7 @@
 
 #include <boost/algorithm/string/classification.hpp>
 #include <boost/algorithm/string/split.hpp>
+#include <boost/smart_ptr/intrusive_ptr.hpp>
 
 #include <algorithm>
 #include <cstddef>
@@ -28,7 +29,6 @@
 #include <random>
 #include <ranges>
 #include <string>
-#include <utility>
 #include <vector>
 
 // Shared helpers for the NodeStore benchmarks.
@@ -93,13 +93,13 @@ public:
     }
 
     // Returns the n-th complete NodeObject.
-    std::shared_ptr<NodeObject>
+    boost::intrusive_ptr<NodeObject>
     obj(std::size_t n) const
     {
         // Uniform over hotLEDGER .. hotTRANSACTION_NODE, excluding the removed
         // hotTRANSACTION = 2. The weights are constant, so the distribution
         // (which owns a vector) is built once.
-        static std::discrete_distribution<std::uint32_t> const kType({1, 1, 0, 1, 1});
+        static std::discrete_distribution<std::uint16_t> const kType({1, 1, 0, 1, 1});
         std::uniform_int_distribution<std::uint32_t> size(kMinSize, kMaxSize);
 
         beast::XorShiftEngine gen(n);
@@ -109,7 +109,7 @@ public:
         // discrete_distribution::operator() is non-const; a copy is cheap next
         // to the allocation it would otherwise repeat.
         auto type = kType;
-        return NodeObject::createObject(safeCast<NodeObjectType>(type(gen)), std::move(value), key);
+        return NodeObject::createObject(safeCast<NodeObjectType>(type(gen)), value, key);
     }
 
     // Fills `b` with `size` consecutive NodeObjects starting at index `n`.
@@ -168,7 +168,7 @@ averagePayload(Batch const& pool)
         return 0;
     std::size_t total = 0;
     for (auto const& obj : pool)
-        total += obj->getData().size();
+        total += obj->size();
     return total / pool.size();
 }
 

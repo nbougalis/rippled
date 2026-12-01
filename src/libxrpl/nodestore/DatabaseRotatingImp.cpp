@@ -1,6 +1,5 @@
 #include <xrpl/nodestore/detail/DatabaseRotatingImp.h>
 
-#include <xrpl/basics/Blob.h>
 #include <xrpl/basics/Log.h>
 #include <xrpl/basics/base_uint.h>
 #include <xrpl/basics/contract.h>
@@ -13,12 +12,15 @@
 #include <xrpl/nodestore/Scheduler.h>
 #include <xrpl/nodestore/Types.h>
 
+#include <boost/smart_ptr/intrusive_ptr.hpp>
+
 #include <atomic>
 #include <cstdint>
 #include <exception>
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <span>
 #include <string>
 #include <utility>
 
@@ -119,9 +121,13 @@ DatabaseRotatingImp::sync()
 }
 
 void
-DatabaseRotatingImp::store(NodeObjectType type, Blob&& data, UInt256 const& hash, std::uint32_t)
+DatabaseRotatingImp::store(
+    NodeObjectType type,
+    std::span<std::uint8_t const> data,
+    UInt256 const& hash,
+    std::uint32_t)
 {
-    auto const nObj = NodeObject::createObject(type, std::move(data), hash);
+    auto const nObj = NodeObject::createObject(type, data, hash);
 
     auto const backend = [&] {
         std::scoped_lock const lock(mutex_);
@@ -129,7 +135,7 @@ DatabaseRotatingImp::store(NodeObjectType type, Blob&& data, UInt256 const& hash
     }();
 
     backend->store(nObj);
-    storeStats(1, nObj->getData().size());
+    storeStats(1, nObj->size());
 }
 
 void
@@ -138,7 +144,7 @@ DatabaseRotatingImp::sweep(SweepPool&)
     // Nothing to do.
 }
 
-std::shared_ptr<NodeObject>
+boost::intrusive_ptr<NodeObject>
 DatabaseRotatingImp::fetchNodeObject(
     UInt256 const& hash,
     std::uint32_t,
@@ -147,7 +153,7 @@ DatabaseRotatingImp::fetchNodeObject(
 {
     auto const fetch = [&](std::shared_ptr<Backend> const& backend) {
         Status status = Status::Ok;
-        std::shared_ptr<NodeObject> nodeObject;
+        boost::intrusive_ptr<NodeObject> nodeObject;
         try
         {
             status = backend->fetch(hash, &nodeObject);
@@ -175,7 +181,7 @@ DatabaseRotatingImp::fetchNodeObject(
     };
 
     // See if the node object exists in the cache
-    std::shared_ptr<NodeObject> nodeObject;
+    boost::intrusive_ptr<NodeObject> nodeObject;
 
     auto [writable, archive] = [&] {
         std::scoped_lock const lock(mutex_);
@@ -218,7 +224,7 @@ DatabaseRotatingImp::fetchNodeObject(
 }
 
 void
-DatabaseRotatingImp::forEach(std::function<void(std::shared_ptr<NodeObject>)> f)
+DatabaseRotatingImp::forEach(std::function<void(boost::intrusive_ptr<NodeObject>)> f)
 {
     auto [writable, archive] = [&] {
         std::scoped_lock const lock(mutex_);

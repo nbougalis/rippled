@@ -1,17 +1,16 @@
 #pragma once
 
 #include <xrpl/basics/base_uint.h>
+#include <xrpl/basics/safe_cast.h>
 #include <xrpl/beast/utility/instrumentation.h>
 #include <xrpl/nodestore/NodeObject.h>
 
-#include <boost/align/align_up.hpp>
+#include <boost/smart_ptr/intrusive_ptr.hpp>
 
 #include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <memory>
-#include <stdexcept>
 
 namespace xrpl::node_store {
 
@@ -32,26 +31,32 @@ namespace xrpl::node_store {
  *
  *       We leverage that fact to preallocate enough memory to handle most
  *       payloads as part of this object, eliminating the need for dynamic
- *       allocation. As of this writing ~94% of objects require fewer than
- *       1024 payload bytes.
+ *       allocation. As of this writing ~98% of objects fit comfortably in
+ *       600 bytes.
+ *
+ *       This class is not intended to be copied or moved. Turning it into
+ *       a function is a better approach.
  */
 
 class EncodedBlob
 {
     /**
-     * A pre-allocated buffer for the serialized object.
-     *
-     * The buffer is large enough for the 9 byte prefix and at least
-     * 1024 more bytes. The precise size is calculated automatically
-     * at compile time so as to avoid wasting space on padding bytes.
+     * The 32-byte key of the serialized object.
      */
-    std::array<std::uint8_t, boost::alignment::align_up(9 + 1024, alignof(std::uint32_t))>
-        payload_{};
+    UInt256 key_;
 
     /**
      * The size of the serialized data.
      */
     std::uint32_t size_;
+
+    /**
+     * A pre-allocated buffer for the serialized object.
+     *
+     * It is deliberately left uninitialized: every byte that is read is
+     * written first.
+     */
+    std::array<std::uint8_t, 724> payload_;
 
     /**
      * A pointer to the serialized data.
@@ -61,28 +66,18 @@ class EncodedBlob
      */
     std::uint8_t* const ptr_;
 
-    /**
-     * The 32-byte key of the serialized object.
-     */
-    uint256 key_;
-
 public:
-    explicit EncodedBlob(std::shared_ptr<NodeObject> const& obj)
-        : size_([&obj] {
-            XRPL_ASSERT(obj, "xrpl::node_store::EncodedBlob::EncodedBlob : non-null input");
-
-            if (!obj)
-                throw std::runtime_error("EncodedBlob: unseated std::shared_ptr used.");
-
-            return obj->getData().size() + 9;
-        }())
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init)
+    explicit EncodedBlob(boost::intrusive_ptr<NodeObject> const& obj)
+        : key_(obj->key())
+        , size_(checkedCast<decltype(size_)>(obj->size() + 9))
         , ptr_((size_ <= payload_.size()) ? payload_.data() : new std::uint8_t[size_])
-        , key_(obj->getHash())
     {
         std::fill_n(ptr_, 8, std::uint8_t{0});
-        ptr_[8] = static_cast<std::uint8_t>(obj->getType());
+        ptr_[8] = static_cast<std::uint8_t>(obj->type());
 
-        std::copy_n(obj->getData().data(), obj->getData().size(), ptr_ + 9);
+        if (auto const data = obj->data(); !data.empty())
+            std::copy_n(data.data(), data.size(), ptr_ + 9);
     }
 
     ~EncodedBlob()
@@ -97,7 +92,15 @@ public:
             delete[] ptr_;
     }
 
-    [[nodiscard]] uint256 const&
+    EncodedBlob(EncodedBlob const&) = delete;
+    EncodedBlob&
+    operator=(EncodedBlob const&) = delete;
+
+    EncodedBlob(EncodedBlob&&) = delete;
+    EncodedBlob&
+    operator=(EncodedBlob&&) = delete;
+
+    [[nodiscard]] UInt256 const&
     getKey() const noexcept
     {
         return key_;
@@ -112,7 +115,7 @@ public:
     [[nodiscard]] void const*
     getData() const noexcept
     {
-        return static_cast<void const*>(ptr_);
+        return ptr_;
     }
 };
 

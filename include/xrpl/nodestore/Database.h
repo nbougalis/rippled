@@ -1,6 +1,5 @@
 #pragma once
 
-#include <xrpl/basics/Blob.h>
 #include <xrpl/basics/TaggedCache.ipp>  // IWYU pragma: keep
 #include <xrpl/basics/base_uint.h>
 #include <xrpl/beast/utility/Journal.h>
@@ -10,13 +9,16 @@
 #include <xrpl/nodestore/NodeObject.h>
 #include <xrpl/nodestore/Scheduler.h>
 
+#include <boost/smart_ptr/intrusive_ptr.hpp>
+
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <cstdint>
 #include <functional>
 #include <map>
-#include <memory>
 #include <mutex>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -88,18 +90,17 @@ public:
     /**
      * Store the object.
      *
-     * The caller's Blob parameter is overwritten.
-     *
      * @param type The type of object.
-     * @param data The payload of the object. The caller's
-     *             variable is overwritten.
+     * @param data The payload of the object.
      * @param hash The 256-bit hash of the payload data.
      * @param ledgerSeq The sequence of the ledger the object belongs to.
-     *
-     * @return `true` if the object was stored?
      */
     virtual void
-    store(NodeObjectType type, Blob&& data, UInt256 const& hash, std::uint32_t ledgerSeq) = 0;
+    store(
+        NodeObjectType type,
+        std::span<std::uint8_t const> data,
+        UInt256 const& hash,
+        std::uint32_t ledgerSeq) = 0;
 
     /**
      * Check if two ledgers are in the same database
@@ -131,7 +132,7 @@ public:
      * @param fetchType the type of fetch, synchronous or asynchronous.
      * @return The object, or nullptr if it couldn't be retrieved.
      */
-    std::shared_ptr<NodeObject>
+    boost::intrusive_ptr<NodeObject>
     fetchNodeObject(
         UInt256 const& hash,
         std::uint32_t ledgerSeq = 0,
@@ -158,7 +159,7 @@ public:
     asyncFetch(
         UInt256 const& hash,
         std::uint32_t ledgerSeq,
-        std::function<void(std::shared_ptr<NodeObject> const&)>&& callback);
+        std::function<void(boost::intrusive_ptr<NodeObject> const&)>&& callback);
 
     /**
      * Remove expired entries from the positive and negative caches.
@@ -179,13 +180,13 @@ public:
         return storeCount_;
     }
 
-    std::uint32_t
+    std::uint64_t
     getFetchTotalCount() const
     {
         return fetchTotalCount_;
     }
 
-    std::uint32_t
+    std::uint64_t
     getFetchHitCount() const
     {
         return fetchHitCount_;
@@ -197,7 +198,7 @@ public:
         return storeSz_;
     }
 
-    std::uint32_t
+    std::uint64_t
     getFetchSize() const
     {
         return fetchSz_;
@@ -233,10 +234,7 @@ public:
 protected:
     beast::Journal const j_;
     Scheduler& scheduler_;
-    int fdRequired_{0};
-
-    std::atomic<std::uint32_t> fetchHitCount_{0};
-    std::atomic<std::uint32_t> fetchSz_{0};
+    int fdRequired_ = 0;
 
     // The default is XRP_LEDGER_EARLIEST_SEQ (32570) to match the XRP ledger
     // network's earliest allowed ledger sequence. Can be set through the
@@ -255,8 +253,8 @@ protected:
     storeStats(std::uint64_t count, std::uint64_t sz)
     {
         XRPL_ASSERT(count <= sz, "xrpl::node_store::Database::storeStats : valid inputs");
-        storeCount_ += count;
-        storeSz_ += sz;
+        storeCount_.fetch_add(count, std::memory_order_relaxed);
+        storeSz_.fetch_add(sz, std::memory_order_relaxed);
     }
 
     // Called by the public import function
@@ -264,19 +262,22 @@ protected:
     importInternal(Backend& dstBackend, Database& srcDB);
 
     void
-    updateFetchMetrics(uint64_t fetches, uint64_t hits, uint64_t duration)
+    updateFetchMetrics(uint64_t fetches, uint64_t hits, std::chrono::microseconds duration)
     {
-        fetchTotalCount_ += fetches;
-        fetchHitCount_ += hits;
-        fetchDurationUs_ += duration;
+        fetchTotalCount_.fetch_add(fetches, std::memory_order_relaxed);
+        fetchHitCount_.fetch_add(hits, std::memory_order_relaxed);
+        fetchDurationUs_.fetch_add(duration.count(), std::memory_order_relaxed);
     }
 
 private:
-    std::atomic<std::uint64_t> storeCount_{0};
-    std::atomic<std::uint64_t> storeSz_{0};
-    std::atomic<std::uint64_t> fetchTotalCount_{0};
-    std::atomic<std::uint64_t> fetchDurationUs_{0};
-    std::atomic<std::uint64_t> storeDurationUs_{0};
+    std::atomic<std::uint64_t> storeCount_ = 0;
+    std::atomic<std::uint64_t> storeSz_ = 0;
+    std::atomic<std::uint64_t> fetchTotalCount_ = 0;
+    std::atomic<std::uint64_t> fetchHitCount_ = 0;
+    std::atomic<std::uint64_t> fetchSz_ = 0;
+
+    std::atomic<std::chrono::microseconds::rep> fetchDurationUs_ = 0;
+    std::atomic<std::chrono::microseconds::rep> storeDurationUs_ = 0;
 
     mutable std::mutex readLock_;
     std::condition_variable readCondVar_;
@@ -285,14 +286,14 @@ private:
     std::map<
         UInt256,
         std::vector<
-            std::pair<std::uint32_t, std::function<void(std::shared_ptr<NodeObject> const&)>>>>
+            std::pair<std::uint32_t, std::function<void(boost::intrusive_ptr<NodeObject> const&)>>>>
         read_;
 
     std::atomic<bool> readStopping_ = false;
     std::atomic<int> readThreads_ = 0;
     std::atomic<int> runningThreads_ = 0;
 
-    virtual std::shared_ptr<NodeObject>
+    virtual boost::intrusive_ptr<NodeObject>
     fetchNodeObject(
         UInt256 const& hash,
         std::uint32_t ledgerSeq,
@@ -308,10 +309,7 @@ private:
      * @see importDatabase
      */
     virtual void
-    forEach(std::function<void(std::shared_ptr<NodeObject>)> f) = 0;
-
-    void
-    threadEntry();
+    forEach(std::function<void(boost::intrusive_ptr<NodeObject>)> f) = 0;
 };
 
 }  // namespace xrpl::node_store

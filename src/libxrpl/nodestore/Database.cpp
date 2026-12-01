@@ -16,13 +16,14 @@
 #include <xrpl/protocol/SystemParameters.h>
 #include <xrpl/protocol/jss.h>
 
+#include <boost/smart_ptr/intrusive_ptr.hpp>
+
 #include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <exception>
 #include <functional>
-#include <memory>
 #include <mutex>
 #include <stdexcept>
 #include <string>
@@ -42,8 +43,6 @@ Database::Database(
     , requestBundle_(get<int>(config, Keys::kRqBundle, 4))
     , readThreads_(std::max(1, readThreads))
 {
-    XRPL_ASSERT(readThreads, "xrpl::node_store::Database::Database : nonzero threads input");
-
     if (earliestLedgerSeq_ < 1)
         Throw<std::runtime_error>("Invalid earliest_seq");
 
@@ -204,7 +203,7 @@ void
 Database::asyncFetch(
     UInt256 const& hash,
     std::uint32_t ledgerSeq,
-    std::function<void(std::shared_ptr<NodeObject> const&)>&& cb)
+    std::function<void(boost::intrusive_ptr<NodeObject> const&)>&& cb)
 {
     if (!isStopping())
     {
@@ -263,12 +262,12 @@ Database::importInternal(Backend& dstBackend, Database& srcDB)
 
         std::uint64_t sz{0};
         for (auto const& nodeObject : batch)
-            sz += nodeObject->getData().size();
+            sz += nodeObject->size();
         storeStats(batch.size(), sz);
         batch.clear();
     };
 
-    srcDB.forEach([&](std::shared_ptr<NodeObject> nodeObject) {
+    srcDB.forEach([&](boost::intrusive_ptr<NodeObject> nodeObject) {
         XRPL_ASSERT(nodeObject, "xrpl::node_store::Database::importInternal : non-null node");
         if (!nodeObject)  // This should never happen
             return;
@@ -283,7 +282,7 @@ Database::importInternal(Backend& dstBackend, Database& srcDB)
 }
 
 // Perform a fetch and report the time it took
-std::shared_ptr<NodeObject>
+boost::intrusive_ptr<NodeObject>
 Database::fetchNodeObject(
     UInt256 const& hash,
     std::uint32_t ledgerSeq,
@@ -300,10 +299,10 @@ Database::fetchNodeObject(
     fetchDurationUs_ += duration_cast<microseconds>(dur).count();
     if (nodeObject)
     {
-        ++fetchHitCount_;
-        fetchSz_ += nodeObject->getData().size();
+        fetchHitCount_.fetch_add(1, std::memory_order_relaxed);
+        fetchSz_.fetch_add(nodeObject->size(), std::memory_order_relaxed);
     }
-    ++fetchTotalCount_;
+    fetchTotalCount_.fetch_add(1, std::memory_order_relaxed);
 
     fetchReport.elapsed = duration_cast<milliseconds>(dur);
     scheduler_.onFetch(fetchReport);

@@ -16,11 +16,11 @@
 #include <xrpl/nodestore/detail/EncodedBlob.h>
 #include <xrpl/nodestore/detail/codec.h>
 
+#include <boost/smart_ptr/intrusive_ptr.hpp>
 #include <boost/system/detail/errc.hpp>
 
 #include <nudb/context.hpp>
 #include <nudb/create.hpp>  // IWYU pragma: keep
-#include <nudb/detail/buffer.hpp>
 #include <nudb/error.hpp>
 #include <nudb/file.hpp>
 #include <nudb/progress.hpp>
@@ -207,7 +207,7 @@ public:
     }
 
     Status
-    fetch(UInt256 const& hash, std::shared_ptr<NodeObject>* pno) override
+    fetch(UInt256 const& hash, boost::intrusive_ptr<NodeObject>* pno) override
     {
         Status status = Status::Ok;
         pno->reset();
@@ -215,16 +215,10 @@ public:
         db.fetch(
             hash.data(),
             [&hash, pno, &status](void const* data, std::size_t size) {
-                nudb::detail::buffer bf;
+                ScratchBuffer bf;
                 auto const result = nodeobjectDecompress(data, size, bf);
-                DecodedBlob decoded(hash, result.first, result.second);
-                if (!decoded.wasOk())
-                {
-                    status = Status::DataCorrupt;
-                    return;
-                }
-                *pno = decoded.createObject();
-                status = Status::Ok;
+                *pno = decodeNodeObject(hash, result.first, result.second);
+                status = *pno ? Status::Ok : Status::DataCorrupt;
             },
             ec);
         if (ec == nudb::error::key_not_found)
@@ -235,11 +229,11 @@ public:
     }
 
     void
-    doInsert(std::shared_ptr<NodeObject> const& no)
+    doInsert(boost::intrusive_ptr<NodeObject> const& no)
     {
         EncodedBlob const e(no);
         nudb::error_code ec;
-        nudb::detail::buffer bf;
+        ScratchBuffer bf;
         auto const result = nodeobjectCompress(e.getData(), e.getSize(), bf);
         db.insert(e.getKey().data(), result.first, result.second, ec);
         if (ec && ec != nudb::error::key_exists)
@@ -247,7 +241,7 @@ public:
     }
 
     void
-    store(std::shared_ptr<NodeObject> const& no) override
+    store(boost::intrusive_ptr<NodeObject> const& no) override
     {
         BatchWriteReport report{};
         report.writeCount = 1;
@@ -277,7 +271,7 @@ public:
     }
 
     void
-    forEach(std::function<void(std::shared_ptr<NodeObject>)> f) override
+    forEach(std::function<void(boost::intrusive_ptr<NodeObject>)> f) override
     {
         auto const dp = db.dat_path();
         auto const kp = db.key_path();
@@ -303,17 +297,16 @@ public:
                     return;
                 }
 
-                nudb::detail::buffer bf;
+                ScratchBuffer bf;
                 auto const result = nodeobjectDecompress(data, size, bf);
 
-                DecodedBlob decoded(key, result.first, result.second);
-
-                if (!decoded.wasOk())
+                if (auto decoded = decodeNodeObject(*key, result.first, result.second))
                 {
-                    ec = make_error_code(nudb::error::missing_value);
+                    f(std::move(decoded));
                     return;
                 }
-                f(decoded.createObject());
+
+                ec = make_error_code(nudb::error::missing_value);
             },
             nudb::no_progress{},
             ec);

@@ -2739,8 +2739,7 @@ PeerImp::processGetObjectByHash(std::shared_ptr<protocol::TMGetObjectByHash> con
 
         protocol::TMIndexedObject& newObj = *reply.add_objects();
         newObj.set_hash(hash->begin(), hash->size());
-        auto const& data = nodeObject->getData();
-        newObj.set_data(data.data(), data.size());
+        newObj.set_data(nodeObject->data().data(), nodeObject->data().size());
         if (obj.has_ledgerseq())
             newObj.set_ledgerseq(obj.ledgerseq());
     }
