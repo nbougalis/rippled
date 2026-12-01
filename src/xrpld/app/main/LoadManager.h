@@ -1,12 +1,8 @@
 #pragma once
 
-#include <xrpl/basics/chrono.h>
 #include <xrpl/beast/utility/Journal.h>
 
-#include <chrono>
-#include <condition_variable>
-#include <memory>
-#include <mutex>
+#include <atomic>
 #include <thread>
 
 namespace xrpl {
@@ -14,56 +10,27 @@ namespace xrpl {
 class Application;
 
 /**
- * Runs a thread that checks for server stalls once a tick, which is a second
- * in production. The same tick updates the local load fee.
+ * Monitors server health and manages load-based local fee escalation.
  *
- * While the job queue is overloaded, a tick asks LoadFeeTrack to raise the
- * local load fee. Otherwise it asks LoadFeeTrack to lower it. No other
- * production code raises or lowers that fee. After stop() the fee stays
- * where it is. When Config::localLoadFeeUpdatesEnabled is false, ticks skip
- * this update. The fee then stays normal. The stall checks still run.
+ * LoadManager runs a dedicated background thread that wakes approximately
+ * once per second to check whether the JobQueue is overloaded, and adjust
+ * the server's local fee. No other production code raises or lowers that
+ * fee. When Config::localLoadFeeUpdatesEnabled is false the fee is left
+ * alone.
  *
- * @code
- *   Application --start(), activateStallDetector(), stop()--> LoadManager
- *   NetworkOPs  --heartbeat()---------------------------------> LoadManager
+ * It also checks the application's watchdog, to track how long the server
+ * has gone without making forward progress. A sustained stall gets logged
+ * with escalating severity, and if the stall persists, we assume that the
+ * server is deadlocked and deliberately terminate it via logicError.
  *
- *   LoadManager thread, once a tick
- *        |
- *        +-- stall check, when armed --> warning logs, then logicError()
- *        +-- if Config::localLoadFeeUpdatesEnabled
- *              JobQueue::isOverloaded()
- *                true  --> LoadFeeTrack::raiseLocalFee()
- *                false --> LoadFeeTrack::lowerLocalFee()
- *                fee changed --> job --> NetworkOPs::reportFeeChange()
- * @endcode
- *
- * A caller must stop it before the job queue and the other services its
- * thread calls. Application does so at shutdown.
- *
- * The stall checks read time from the clock passed to makeLoadManager(). The
- * thread itself sleeps on the real steady clock, one tick interval at a time.
- * A test can pass a TestStopwatch and a short tick interval, so a stall shows
- * up without waiting for it in real time.
+ * The background thread is created when the @ref start method is invoked,
+ * and is stopped when the @ref stop method is called (either directly or
+ * automatically by the destructor).
  */
 class LoadManager
 {
-    LoadManager(
-        Application& app,
-        beast::Journal journal,
-        Stopwatch const& clock,
-        std::chrono::milliseconds tickInterval);
-
 public:
-    /**
-     * How long the thread sleeps between ticks in production.
-     */
-    static constexpr std::chrono::milliseconds kTickInterval{std::chrono::seconds{1}};
-
-    /**
-     * How long a stall lasts before it is first reported. Further reports
-     * follow at each multiple of it.
-     */
-    static constexpr std::chrono::seconds kStallReportInterval{10};
+    LoadManager(Application& app, beast::Journal journal);
 
     LoadManager() = delete;
     LoadManager(LoadManager const&) = delete;
@@ -77,89 +44,38 @@ public:
      */
     ~LoadManager();
 
-    /**
-     * Turn on stall detection.
-     *
-     * The stall detector begins in a disabled state. After this function
-     * is called, it will report stalls using a separate thread whenever
-     * the reset function is not called at least once per 10 seconds.
-     *
-     * @see heartbeat
-     */
-    // VFALCO NOTE it seems that the stall detector has an "armed" state
-    //             to prevent it from going off during program startup if
-    //             there's a lengthy initialization operation taking place?
-    void
-    activateStallDetector();
-
-    /**
-     * Reset the stall detection timer.
-     *
-     * A dedicated thread monitors the stall timer, and if too much
-     * time passes it will produce log warnings.
-     */
-    void
-    heartbeat();
-
     //--------------------------------------------------------------------------
 
+    /**
+     * Instruct the load manager to start background operations.
+     *
+     * Starting the load manager when it is already running has
+     * no effect.
+     */
     void
     start();
 
+    /**
+     * Instruct the load manager to stop background operations.
+     *
+     * Returns only after the background thread has exited; one final
+     * tick of work may still execute after stop is invoked.
+     *
+     * This may be called multiple times, but is not safe to call
+     * concurrently with itself or with start().
+     *
+     * This is called automatically by the destructor, but manually
+     * stopping allows fine-grained control.
+     */
     void
     stop();
 
 private:
-    /**
-     * Runs the thread until stop() is called. Once a tick, it checks for a
-     * stall when the detector is armed. Then it updates the fee, if
-     * Config::localLoadFeeUpdatesEnabled is true. It calls raiseLocalFee()
-     * while the job queue is overloaded. Otherwise it calls lowerLocalFee().
-     * When the fee changed, it posts a job that calls
-     * NetworkOPs::reportFeeChange().
-     */
-    void
-    run();
-
-private:
     Application& app_;
     beast::Journal const journal_;
-    Stopwatch const& clock_;
-    std::chrono::milliseconds const tickInterval_;
 
+    std::atomic<bool> run_ = false;
     std::thread thread_;
-    std::mutex mutex_;  // Guards lastHeartbeat_, armed_, cv_
-    std::condition_variable cv_;
-    bool stop_ = false;
-
-    // Detect server stalls
-    Stopwatch::time_point lastHeartbeat_;
-    bool armed_;
-
-    friend std::unique_ptr<LoadManager>
-    makeLoadManager(
-        Application& app,
-        beast::Journal journal,
-        Stopwatch const& clock,
-        std::chrono::milliseconds tickInterval);
 };
-
-/**
- * Creates a LoadManager. Call start() to run its thread.
- *
- * @param app The application whose services the thread calls.
- * @param journal Where stall reports and fee changes are logged.
- * @param clock The time source for heartbeats and stall checks.
- * @param tickInterval How long the thread sleeps between ticks. More than
- *        zero and at most a second: stall reports need a tick in every
- *        second, or one can be skipped.
- * @return The new LoadManager.
- */
-std::unique_ptr<LoadManager>
-makeLoadManager(
-    Application& app,
-    beast::Journal journal,
-    Stopwatch const& clock,
-    std::chrono::milliseconds tickInterval);
 
 }  // namespace xrpl

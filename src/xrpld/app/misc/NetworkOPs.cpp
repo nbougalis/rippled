@@ -13,8 +13,8 @@
 #include <xrpld/app/ledger/LocalTxs.h>
 #include <xrpld/app/ledger/OpenLedger.h>
 #include <xrpld/app/ledger/TransactionMaster.h>
-#include <xrpld/app/main/LoadManager.h>
 #include <xrpld/app/main/Tuning.h>
+#include <xrpld/app/main/Watchdog.h>
 #include <xrpld/app/misc/DeliverMax.h>
 #include <xrpld/app/misc/FeeVote.h>
 #include <xrpld/app/misc/Transaction.h>
@@ -1387,9 +1387,8 @@ NetworkOPsImp::processHeartbeatTimer()
     {
         std::unique_lock lock{registry_.get().getApp().getMasterMutex()};
 
-        // VFALCO NOTE This is for diagnosing a crash on exit
-        LoadManager& mgr(registry_.get().getLoadManager());
-        mgr.heartbeat();
+        // Tell the watchdog we're still alive.
+        registry_.get().getApp().watchdog().heartbeat();
 
         std::size_t const numPeers = registry_.get().getOverlay().size();
 
