@@ -11,7 +11,6 @@
 #include <xrpld/overlay/Overlay.h>
 #include <xrpld/overlay/PeerSet.h>
 
-#include <xrpl/basics/Blob.h>
 #include <xrpl/basics/Log.h>
 #include <xrpl/basics/Slice.h>
 #include <xrpl/basics/base_uint.h>
@@ -50,6 +49,7 @@
 #include <memory>
 #include <mutex>
 #include <random>
+#include <span>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -254,7 +254,7 @@ InboundLedger::tryDB(node_store::Database& srcDB)
         // FIXME: should we check/validate the prefix here?
         auto deserializePrefixedHeader = [](Slice data) { return deserializeHeader(data + 4); };
 
-        auto const makeLedger = [&, this](Blob const& data) {
+        auto const makeLedger = [&, this](std::span<std::uint8_t const> data) {
             Rules const rules{app_.config().features};
 
             try
@@ -296,13 +296,13 @@ InboundLedger::tryDB(node_store::Database& srcDB)
             // The store does not verify what it returns. A record that is not the preimage of hash_
             // is local damage and says nothing about hash_, so it is a miss: the header is sought
             // in a fetch pack, then from peers.
-            if (sha512Half(makeSlice(stored->getData())) != hash_)
+            if (sha512Half(makeSlice(stored->data())) != hash_)
             {
                 JLOG(journal_.error()) << "Local record for ledger " << hash_ << " is corrupted";
                 stored.reset();
             }
             // The preimage of hash_, but not a ledger header: hash_ names no ledger.
-            else if (stored->getType() != NodeObjectType::Ledger)
+            else if (stored->type() != NodeObjectType::Ledger)
             {
                 JLOG(journal_.warn()) << "Object under hash " << hash_ << " is not a ledger header";
                 failed_ = true;
@@ -315,7 +315,8 @@ InboundLedger::tryDB(node_store::Database& srcDB)
         {
             JLOG(journal_.trace()) << "Ledger header found in local store";
 
-            makeLedger(stored->getData());
+            makeLedger(stored->data());
+
             if (failed_)
                 return;
 
@@ -323,8 +324,7 @@ InboundLedger::tryDB(node_store::Database& srcDB)
             auto& dstDB{ledger_->stateMap().family().db()};
             if (std::addressof(dstDB) != std::addressof(srcDB))
             {
-                Blob blob{stored->getData()};
-                dstDB.store(NodeObjectType::Ledger, std::move(blob), hash_, ledger_->header().seq);
+                dstDB.store(NodeObjectType::Ledger, stored->data(), hash_, ledger_->header().seq);
             }
         }
         else

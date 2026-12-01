@@ -1699,7 +1699,7 @@ LedgerMaster::getCloseTimeByHash(LedgerHash const& ledgerHash, std::uint32_t ind
 
     try
     {
-        SerialIter sit(makeSlice(nodeObject->getData()));
+        SerialIter sit(makeSlice(nodeObject->data()));
 
         if (safeCast<HashPrefix>(sit.get32()) != HashPrefix::LedgerMaster)
             return std::nullopt;

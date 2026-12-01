@@ -5,8 +5,9 @@
 #include <xrpl/nodestore/Task.h>
 #include <xrpl/nodestore/Types.h>
 
+#include <boost/smart_ptr/intrusive_ptr.hpp>
+
 #include <condition_variable>
-#include <memory>
 #include <mutex>
 
 namespace xrpl::node_store {
@@ -57,7 +58,7 @@ public:
      * write the batch out.
      */
     void
-    store(std::shared_ptr<NodeObject> const& object);
+    store(boost::intrusive_ptr<NodeObject> object);
 
     /**
      * Get an estimate of the amount of writing I/O pending.
@@ -68,19 +69,15 @@ public:
 private:
     void
     performScheduledTask() override;
-    void
-    writeBatch();
-    void
-    waitForWriting();
-
-private:
-    using LockType = std::recursive_mutex;
-    using CondvarType = std::condition_variable_any;
 
     Callback& callback_;
     Scheduler& scheduler_;
-    LockType writeMutex_;
-    CondvarType writeCondition_;
+
+    // We use a recursive mutex on purpose, because of reentrancy
+    // concerns. For details, see BatchWriter::store.
+    std::recursive_mutex writeMutex_;
+
+    std::condition_variable_any writeCondition_;
     int writeLoad_{0};
     bool writePending_{false};
     Batch writeSet_;

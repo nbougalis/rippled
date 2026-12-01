@@ -1,9 +1,10 @@
 #include <xrpl/nodestore/Database.h>
 
-#include <xrpl/basics/Blob.h>
 #include <xrpl/basics/base_uint.h>
 #include <xrpl/nodestore/NodeObject.h>
 #include <xrpl/nodestore/Types.h>
+
+#include <boost/smart_ptr/intrusive_ptr.hpp>
 
 #include <benchmark/benchmark.h>
 #include <benchmarks/libxrpl/nodestore/NodeStoreBench.h>
@@ -15,7 +16,6 @@
 #include <memory>
 #include <string>
 #include <string_view>
-#include <utility>
 #include <vector>
 
 namespace xrpl::node_store {
@@ -38,7 +38,7 @@ struct RunState
     Batch recent;                      // prefix-1 objects in the "future" key space
     std::vector<UInt256> missing;      // prefix-2 keys that are never stored
     std::vector<std::size_t> shuffle;  // [0, poolSize) permutation for random-like access
-    std::size_t avgPayload = 0;        // mean getData().size() over `present`
+    std::size_t avgPayload = 0;        // mean size() over `present`
 };
 
 struct SetupContext
@@ -71,14 +71,11 @@ prepopulate(Database& db, Batch const& objects)
 {
     auto const seq = db.earliestLedgerSeq();
     for (auto const& obj : objects)
-    {
-        Blob data(obj->getData());
-        db.store(obj->getType(), std::move(data), obj->getHash(), seq);
-    }
+        db.store(obj->type(), obj->data(), obj->key(), seq);
     db.sync();
 }
 
-// One store() per iteration; a fresh Blob copy is handed over each time.
+// One store() per iteration; the database copies the payload each time.
 Workload const kStore{
     .name = "Store",
     .setup =
@@ -90,8 +87,7 @@ Workload const kStore{
         [](IterateContext const& ctx) {
             auto& [rs, db, seq, index, poolSize] = ctx;
             auto const& obj = rs.present[index % poolSize];
-            Blob data(obj->getData());
-            db.store(obj->getType(), std::move(data), obj->getHash(), seq);
+            db.store(obj->type(), obj->data(), obj->key(), seq);
         },
     .reportBytes = true,
     .pinIterations = true,
@@ -109,7 +105,7 @@ Workload const kFetch{
     .iterate =
         [](IterateContext const& ctx) {
             auto& [rs, db, seq, index, poolSize] = ctx;
-            auto obj = db.fetchNodeObject(rs.present[index % poolSize]->getHash(), seq);
+            auto obj = db.fetchNodeObject(rs.present[index % poolSize]->key(), seq);
             benchmark::DoNotOptimize(obj);
         },
     .reportBytes = true,
@@ -143,14 +139,14 @@ Workload const kMixed{
         [](IterateContext const& ctx) {
             auto& [rs, db, seq, index, poolSize] = ctx;
             auto const pick = rs.shuffle[index % poolSize];
-            std::shared_ptr<NodeObject> obj;
+            boost::intrusive_ptr<NodeObject> obj;
             if (index % 5 == 0)
             {
                 obj = db.fetchNodeObject(rs.missing[pick], seq);
             }
             else
             {
-                obj = db.fetchNodeObject(rs.present[pick]->getHash(), seq);
+                obj = db.fetchNodeObject(rs.present[pick]->key(), seq);
             }
             benchmark::DoNotOptimize(obj);
         },
@@ -176,15 +172,14 @@ Workload const kWork{
             auto const slot = index % poolSize;
             auto const pick = rs.shuffle[slot];
 
-            auto historical = db.fetchNodeObject(rs.present[pick]->getHash(), seq);
+            auto historical = db.fetchNodeObject(rs.present[pick]->key(), seq);
             benchmark::DoNotOptimize(historical);
 
-            auto recent = db.fetchNodeObject(rs.recent[pick]->getHash(), seq);
+            auto recent = db.fetchNodeObject(rs.recent[pick]->key(), seq);
             benchmark::DoNotOptimize(recent);
 
             auto const& obj = rs.recent[slot];
-            Blob data(obj->getData());
-            db.store(obj->getType(), std::move(data), obj->getHash(), seq);
+            db.store(obj->type(), obj->data(), obj->key(), seq);
         },
     .pinIterations = true,
 };

@@ -10,14 +10,14 @@
 #include <xrpl/nodestore/NodeObject.h>
 #include <xrpl/nodestore/Types.h>
 
+#include <boost/smart_ptr/intrusive_ptr.hpp>
+
 #include <gtest/gtest.h>
 
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <memory>
 #include <string>
-#include <utility>
 
 namespace xrpl::node_store {
 
@@ -30,18 +30,21 @@ constexpr std::uint64_t kSeedValue = 50;
 struct LessThan
 {
     bool
-    operator()(std::shared_ptr<NodeObject> const& lhs, std::shared_ptr<NodeObject> const& rhs)
-        const noexcept
+    operator()(
+        boost::intrusive_ptr<NodeObject> const& lhs,
+        boost::intrusive_ptr<NodeObject> const& rhs) const noexcept
     {
-        return lhs->getHash() < rhs->getHash();
+        return lhs->key() < rhs->key();
     }
 };
 
 [[nodiscard]] inline bool
-isSame(std::shared_ptr<NodeObject> const& lhs, std::shared_ptr<NodeObject> const& rhs)
+isSame(boost::intrusive_ptr<NodeObject> const& lhs, boost::intrusive_ptr<NodeObject> const& rhs)
 {
-    return (lhs->getType() == rhs->getType()) && (lhs->getHash() == rhs->getHash()) &&
-        (lhs->getData() == rhs->getData());
+    if (lhs->type() != rhs->type() || lhs->key() != rhs->key())
+        return false;
+
+    return std::ranges::equal(lhs->data(), rhs->data());
 }
 
 [[nodiscard]] inline Batch
@@ -75,7 +78,7 @@ createPredictableBatch(std::size_t numObjects, std::uint64_t seed)
         Blob blob(randInt(kMinPayloadBytes, kMaxPayloadBytes, rng));
         randFill(blob, rng);
 
-        batch.emplace_back(NodeObject::createObject(type, std::move(blob), hash));
+        batch.emplace_back(NodeObject::createObject(type, blob, hash));
     }
 
     return batch;
@@ -97,8 +100,8 @@ fetchCopyOfBatch(Backend& backend, Batch const& batch)
     for (auto i = 0uz; i < batch.size(); ++i)
     {
         SCOPED_TRACE("fetchCopyOfBatch index=" + std::to_string(i));
-        std::shared_ptr<NodeObject> object;
-        Status const status = backend.fetch(batch[i]->getHash(), &object);
+        boost::intrusive_ptr<NodeObject> object;
+        Status const status = backend.fetch(batch[i]->key(), &object);
         EXPECT_EQ(status, Status::Ok);
         if (status == Status::Ok)
         {
@@ -115,8 +118,8 @@ fetchMissing(Backend& backend, Batch const& batch)
     for (auto i = 0uz; i < batch.size(); ++i)
     {
         SCOPED_TRACE("fetchMissing index=" + std::to_string(i));
-        std::shared_ptr<NodeObject> object;
-        Status const status = backend.fetch(batch[i]->getHash(), &object);
+        boost::intrusive_ptr<NodeObject> object;
+        Status const status = backend.fetch(batch[i]->key(), &object);
         EXPECT_EQ(status, Status::NotFound);
     }
 }
@@ -125,10 +128,7 @@ inline void
 storeBatch(Database& db, Batch const& batch)
 {
     for (auto const& obj : batch)
-    {
-        Blob data(obj->getData());
-        db.store(obj->getType(), std::move(data), obj->getHash(), db.earliestLedgerSeq());
-    }
+        db.store(obj->type(), obj->data(), obj->key(), db.earliestLedgerSeq());
 }
 
 [[nodiscard]] inline Batch
@@ -139,7 +139,7 @@ fetchCopyOfBatch(Database& db, Batch const& batch)
 
     for (auto const& obj : batch)
     {
-        std::shared_ptr<NodeObject> const result = db.fetchNodeObject(obj->getHash(), 0);
+        auto const result = db.fetchNodeObject(obj->key(), 0);
         if (result != nullptr)
             copy.emplace_back(result);
     }
@@ -152,7 +152,7 @@ fetchMissing(Database& db, Batch const& batch)
     for (auto i = 0uz; i < batch.size(); ++i)
     {
         SCOPED_TRACE("fetchMissing(Database) index=" + std::to_string(i));
-        EXPECT_EQ(db.fetchNodeObject(batch[i]->getHash(), 0), nullptr);
+        EXPECT_EQ(db.fetchNodeObject(batch[i]->key(), 0), nullptr);
     }
 }
 

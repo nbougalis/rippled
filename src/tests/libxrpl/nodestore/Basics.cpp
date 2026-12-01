@@ -6,7 +6,6 @@
 #include <nodestore/TestBase.h>
 
 #include <cstddef>
-#include <memory>
 #include <string>
 
 namespace xrpl::node_store {
@@ -28,13 +27,10 @@ TEST(NodeStoreBasics, blob_encoding)
     {
         SCOPED_TRACE("blob index=" + std::to_string(i));
         EncodedBlob const encoded(batch[i]);
-        DecodedBlob decoded(encoded.getKey(), encoded.getData(), encoded.getSize());
-        EXPECT_TRUE(decoded.wasOk());
-        if (decoded.wasOk())
-        {
-            std::shared_ptr<NodeObject> const object(decoded.createObject());
-            EXPECT_TRUE(isSame(batch[i], object));
-        }
+        auto const decoded =
+            decodeNodeObject(encoded.getKey(), encoded.getData(), encoded.getSize());
+        EXPECT_NE(decoded, nullptr);
+        EXPECT_TRUE(isSame(batch[i], decoded));
     }
 }
 
