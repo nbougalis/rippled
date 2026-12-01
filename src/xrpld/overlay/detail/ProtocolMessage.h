@@ -4,6 +4,7 @@
 #include <xrpld/overlay/Message.h>
 #include <xrpld/overlay/detail/ZeroCopyStream.h>
 
+#include <xrpl/basics/Buffer.h>
 #include <xrpl/beast/utility/instrumentation.h>
 
 #include <boost/asio/buffer.hpp>
@@ -20,7 +21,6 @@
 #include <string>
 #include <type_traits>
 #include <utility>
-#include <vector>
 
 namespace xrpl {
 
@@ -260,17 +260,16 @@ parseMessageContent(MessageHeader const& header, Buffers const& buffers)
 
     if (header.algorithm != compression::Algorithm::None)
     {
-        std::vector<std::uint8_t> payload;
-        payload.resize(header.uncompressedSize);
+        // The compressed payload is copied only if it is not in one piece
+        Buffer scratch;
+        auto const compressed = compression::contiguous(stream, header.payloadWireSize, scratch);
+        if (!compressed)
+            return {};
 
-        auto const payloadSize = xrpl::compression::decompress(
-            stream,
-            header.payloadWireSize,
-            payload.data(),
-            header.uncompressedSize,
-            header.algorithm);
+        auto const payload = compression::decompress(
+            header.algorithm, *compressed, header.uncompressedSize, kMaximumMessageSize);
 
-        if (payloadSize == 0 || !m->ParseFromArray(payload.data(), payloadSize))
+        if (!payload || !m->ParseFromArray(payload->data(), static_cast<int>(payload->size())))
             return {};
     }
     else if (!m->ParseFromZeroCopyStream(&stream))

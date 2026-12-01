@@ -1,12 +1,6 @@
 #pragma once
 
-// Disable lz4 deprecation warning due to incompatibility with clang attributes
-#include <array>
-#include <cstdint>
-#include <stdexcept>
-#include <utility>
-#define LZ4_DISABLE_DEPRECATE_WARNINGS
-
+#include <xrpl/basics/Lz4Block.h>
 #include <xrpl/basics/contract.h>
 #include <xrpl/basics/safe_cast.h>
 #include <xrpl/nodestore/NodeObject.h>
@@ -15,12 +9,14 @@
 
 #include <nudb/detail/field.hpp>
 
-#include <lz4.h>
-
+#include <array>
 #include <cstddef>
+#include <cstdint>
 #include <cstring>
 #include <span>
+#include <stdexcept>
 #include <string>
+#include <utility>
 
 namespace xrpl::node_store {
 
@@ -28,9 +24,6 @@ template <class BufferFactory>
 std::pair<void const*, std::size_t>
 lz4Decompress(void const* in, std::size_t inSize, BufferFactory&& bf)
 {
-    if (static_cast<int>(inSize) < 0)
-        Throw<std::runtime_error>("lz4_decompress: integer overflow (input)");
-
     // The size of the uncompressed data, followed by the compressed data.
     std::span<std::uint8_t const> compressed{static_cast<std::uint8_t const*>(in), inSize};
     auto const size = varint::read(compressed);
@@ -38,19 +31,16 @@ lz4Decompress(void const* in, std::size_t inSize, BufferFactory&& bf)
     if (!size || compressed.empty())
         Throw<std::runtime_error>("lz4_decompress: invalid blob");
 
-    // LZ4 takes the size as an int.
-    if (*size == 0 || !std::in_range<int>(*size))
-        Throw<std::runtime_error>("lz4_decompress: integer overflow (output)");
+    // No buffer is requested for a size that is more than is ever compressed,
+    // or that this much compressed data could not hold.
+    if (*size == 0 || *size > lz4::kMaxUncompressedSize ||
+        *size > lz4::decompressBound(compressed.size()))
+        Throw<std::runtime_error>("lz4_decompress: invalid size");
 
     auto const outSize = static_cast<std::size_t>(*size);
+    auto* const out = static_cast<std::uint8_t*>(bf(outSize));
 
-    void* const out = bf(outSize);
-
-    if (LZ4_decompress_safe(
-            reinterpret_cast<char const*>(compressed.data()),
-            reinterpret_cast<char*>(out),
-            static_cast<int>(compressed.size()),
-            static_cast<int>(outSize)) != static_cast<int>(outSize))
+    if (!lz4::decompress(compressed, std::span<std::uint8_t>{out, outSize}))
         Throw<std::runtime_error>("lz4_decompress: LZ4_decompress_safe");
 
     return {out, outSize};
@@ -60,10 +50,6 @@ template <class BufferFactory>
 std::pair<void const*, std::size_t>
 lz4Compress(void const* in, std::size_t inSize, BufferFactory&& bf)
 {
-    using std::runtime_error;
-    using namespace nudb::detail;
-    std::pair<void const*, std::size_t> result;
-
     // The size of the uncompressed data goes in front of the compressed data.
     std::array<std::uint8_t, varint::kMaxBytes> vi{};
     std::span<std::uint8_t> unused{vi};
@@ -71,16 +57,18 @@ lz4Compress(void const* in, std::size_t inSize, BufferFactory&& bf)
         Throw<std::logic_error>("lz4 compress: varint");  // LCOV_EXCL_LINE
     auto const n = vi.size() - unused.size();
 
-    auto const outMax = LZ4_compressBound(inSize);
-    auto* out = reinterpret_cast<std::uint8_t*>(bf(n + outMax));
-    result.first = out;
-    std::memcpy(out, vi.data(), n);
-    auto const outSize = LZ4_compress_default(
-        reinterpret_cast<char const*>(in), reinterpret_cast<char*>(out + n), inSize, outMax);
-    if (outSize == 0)
+    auto const bound = lz4::compressBound(inSize);
+    if (!bound)
         Throw<std::runtime_error>("lz4 compress");
-    result.second = n + outSize;
-    return result;
+
+    auto* const out = static_cast<std::uint8_t*>(bf(n + *bound));
+    std::memcpy(out, vi.data(), n);
+
+    std::span<std::uint8_t> rest{out + n, *bound};
+    if (!lz4::compress({static_cast<std::uint8_t const*>(in), inSize}, rest))
+        Throw<std::runtime_error>("lz4 compress");
+
+    return {out, n + (*bound - rest.size())};
 }
 
 //------------------------------------------------------------------------------

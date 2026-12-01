@@ -1,5 +1,7 @@
 #include <xrpl/nodestore/detail/codec.h>
 
+#include <xrpl/basics/ByteUtilities.h>
+#include <xrpl/basics/Lz4Block.h>
 #include <xrpl/nodestore/NodeObject.h>
 #include <xrpl/nodestore/detail/Varint.h>
 #include <xrpl/protocol/HashPrefix.h>
@@ -227,4 +229,66 @@ TEST(Codec, lz4_rejects_oversized_size)
     EXPECT_THROW(
         nodeobjectDecompress(oversized.data(), oversized.size(), decompressBuf),
         std::runtime_error);
+}
+
+// A buffer is requested only for a size that the record could hold.
+TEST(Codec, lz4_requests_no_buffer_for_an_invalid_size)
+{
+    static constexpr std::uint8_t kTypeLz4 = 1;
+    static constexpr std::size_t kDataSize = 100;
+
+    // Counts the buffers that it is asked for
+    struct Factory
+    {
+        nudb::detail::buffer buffer;
+        std::size_t requests = 0;
+
+        void*
+        operator()(std::size_t size)
+        {
+            ++requests;
+            return buffer(size);
+        }
+    };
+
+    // An lz4 record that states a size, followed by that much data. The data
+    // is not valid, but the size is looked at first.
+    auto const makeRecord = [](std::uint64_t size, std::size_t dataSize) {
+        std::array<std::uint8_t, varint::kMaxBytes> buffer{};
+        std::span<std::uint8_t> unused{buffer};
+        EXPECT_TRUE(varint::write(unused, size));
+        auto const written = std::span(buffer).first(buffer.size() - unused.size());
+
+        std::vector<std::uint8_t> record{kTypeLz4};
+        record.insert(record.end(), written.begin(), written.end());
+        record.resize(record.size() + dataSize);
+        return record;
+    };
+
+    // More than this much data could decompress to
+    {
+        Factory factory;
+        auto const record = makeRecord((kDataSize * lz4::kMaxExpansion) + 1, kDataSize);
+        EXPECT_THROW(
+            nodeobjectDecompress(record.data(), record.size(), factory), std::runtime_error);
+        EXPECT_EQ(factory.requests, 0u);
+    }
+
+    // More than is ever compressed, with enough data for it to be possible
+    {
+        Factory factory;
+        auto const record = makeRecord(lz4::kMaxUncompressedSize + 1, megabytes(1));
+        EXPECT_THROW(
+            nodeobjectDecompress(record.data(), record.size(), factory), std::runtime_error);
+        EXPECT_EQ(factory.requests, 0u);
+    }
+
+    // A size that is possible gets its buffer, and fails on the data
+    {
+        Factory factory;
+        auto const record = makeRecord(kDataSize * lz4::kMaxExpansion, kDataSize);
+        EXPECT_THROW(
+            nodeobjectDecompress(record.data(), record.size(), factory), std::runtime_error);
+        EXPECT_EQ(factory.requests, 1u);
+    }
 }
