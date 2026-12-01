@@ -19,6 +19,7 @@
 
 #include <cstddef>
 #include <cstring>
+#include <span>
 #include <string>
 
 namespace xrpl::node_store {
@@ -30,22 +31,25 @@ lz4Decompress(void const* in, std::size_t inSize, BufferFactory&& bf)
     if (static_cast<int>(inSize) < 0)
         Throw<std::runtime_error>("lz4_decompress: integer overflow (input)");
 
-    std::size_t outSize = 0;
+    // The size of the uncompressed data, followed by the compressed data.
+    std::span<std::uint8_t const> compressed{static_cast<std::uint8_t const*>(in), inSize};
+    auto const size = varint::read(compressed);
 
-    auto const n = readVarint(reinterpret_cast<std::uint8_t const*>(in), inSize, outSize);
-
-    if (n == 0 || n >= inSize)
+    if (!size || compressed.empty())
         Throw<std::runtime_error>("lz4_decompress: invalid blob");
 
-    if (static_cast<int>(outSize) <= 0)
+    // LZ4 takes the size as an int.
+    if (*size == 0 || !std::in_range<int>(*size))
         Throw<std::runtime_error>("lz4_decompress: integer overflow (output)");
+
+    auto const outSize = static_cast<std::size_t>(*size);
 
     void* const out = bf(outSize);
 
     if (LZ4_decompress_safe(
-            reinterpret_cast<char const*>(in) + n,
+            reinterpret_cast<char const*>(compressed.data()),
             reinterpret_cast<char*>(out),
-            static_cast<int>(inSize - n),
+            static_cast<int>(compressed.size()),
             static_cast<int>(outSize)) != static_cast<int>(outSize))
         Throw<std::runtime_error>("lz4_decompress: LZ4_decompress_safe");
 
@@ -59,8 +63,14 @@ lz4Compress(void const* in, std::size_t inSize, BufferFactory&& bf)
     using std::runtime_error;
     using namespace nudb::detail;
     std::pair<void const*, std::size_t> result;
-    std::array<std::uint8_t, VarintTraits<std::size_t>::kMax> vi{};
-    auto const n = writeVarint(vi.data(), inSize);
+
+    // The size of the uncompressed data goes in front of the compressed data.
+    std::array<std::uint8_t, varint::kMaxBytes> vi{};
+    std::span<std::uint8_t> unused{vi};
+    if (!varint::write(unused, inSize))
+        Throw<std::logic_error>("lz4 compress: varint");  // LCOV_EXCL_LINE
+    auto const n = vi.size() - unused.size();
+
     auto const outMax = LZ4_compressBound(inSize);
     auto* out = reinterpret_cast<std::uint8_t*>(bf(n + outMax));
     result.first = out;
@@ -84,19 +94,27 @@ lz4Compress(void const* in, std::size_t inSize, BufferFactory&& bf)
     3 = full inner node
 */
 
+/**
+ * The number of bytes that the type at the start of every record occupies.
+ *
+ * The type is a varint (see Varint.h). Every type in use is below 127, and the
+ * encoding of such a value is the single byte that holds it.
+ */
+inline constexpr std::size_t kRecordTypeBytes = 1;
+
 template <class BufferFactory>
 std::pair<void const*, std::size_t>
 nodeobjectDecompress(void const* in, std::size_t inSize, BufferFactory&& bf)
 {
     using namespace nudb::detail;
 
-    auto const* p = reinterpret_cast<std::uint8_t const*>(in);
-    std::size_t type = 0;
-    auto const vn = readVarint(p, inSize, type);
-    if (vn == 0)
+    if (inSize < kRecordTypeBytes)
         Throw<std::runtime_error>("nodeobject decompress");
-    p += vn;
-    inSize -= vn;
+
+    auto const* p = reinterpret_cast<std::uint8_t const*>(in);
+    std::size_t const type = *p;
+    p += kRecordTypeBytes;
+    inSize -= kRecordTypeBytes;
 
     std::pair<void const*, std::size_t> result;
     switch (type)
@@ -233,47 +251,43 @@ nodeobjectCompress(void const* in, std::size_t inSize, BufferFactory&& bf)
             if (n < 16)
             {
                 // 2 = v1 inner node compressed
-                auto const type = 2U;
-                auto const vs = sizeVarint(type);
-                result.second = vs + field<std::uint16_t>::size +  // mask
-                    (n * 32);                                      // hashes
+                std::uint8_t const type = 2;
+                result.second = kRecordTypeBytes + field<std::uint16_t>::size +  // mask
+                    (n * 32);                                                    // hashes
                 auto* out = reinterpret_cast<std::uint8_t*>(bf(result.second));
                 result.first = out;
                 ostream os(out, result.second);
-                write<Varint>(os, type);
+                write<std::uint8_t>(os, type);
                 write<std::uint16_t>(os, mask);
                 write(os, vh.data(), n * 32);
                 return result;
             }
             // 3 = full v1 inner node
-            auto const type = 3U;
-            auto const vs = sizeVarint(type);
-            result.second = vs + (n * 32);  // hashes
+            std::uint8_t const type = 3;
+            result.second = kRecordTypeBytes + (n * 32);  // hashes
             auto* out = reinterpret_cast<std::uint8_t*>(bf(result.second));
             result.first = out;
             ostream os(out, result.second);
-            write<Varint>(os, type);
+            write<std::uint8_t>(os, type);
             write(os, vh.data(), n * 32);
             return result;
         }
     }
 
-    std::array<std::uint8_t, VarintTraits<std::size_t>::kMax> vi{};
-
-    static constexpr std::size_t kCodecType = 1;
-    auto const vn = writeVarint(vi.data(), kCodecType);
+    static constexpr std::uint8_t kCodecType = 1;
     std::pair<void const*, std::size_t> result;
     // Codec 0 was uncompressed data; we always compress now.
     if constexpr (kCodecType == 1)  // lz4
     {
+        // The type goes in front of what lz4Compress produces.
         std::uint8_t* p = nullptr;
-        auto const lzr = node_store::lz4Compress(in, inSize, [&p, &vn, &bf](std::size_t n) {
-            p = reinterpret_cast<std::uint8_t*>(bf(vn + n));
-            return p + vn;
+        auto const lzr = node_store::lz4Compress(in, inSize, [&p, &bf](std::size_t n) {
+            p = reinterpret_cast<std::uint8_t*>(bf(kRecordTypeBytes + n));
+            return p + kRecordTypeBytes;
         });
-        std::memcpy(p, vi.data(), vn);
+        *p = kCodecType;
         result.first = p;
-        result.second = vn + lzr.second;
+        result.second = kRecordTypeBytes + lzr.second;
     }
     else
     {
