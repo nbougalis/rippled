@@ -9,7 +9,6 @@
 #include <xrpld/rpc/detail/WSInfoSub.h>
 
 #include <xrpl/basics/Log.h>
-#include <xrpl/basics/StringUtilities.h>
 #include <xrpl/basics/base64.h>
 #include <xrpl/basics/contract.h>
 #include <xrpl/basics/make_SSLContext.h>
@@ -55,10 +54,8 @@
 #include <boost/system/detail/error_code.hpp>
 
 #include <algorithm>
-#include <cctype>
 #include <chrono>
 #include <exception>
-#include <map>
 #include <memory>
 #include <mutex>
 #include <ostream>
@@ -99,25 +96,40 @@ statusRequestResponse(HttpRequestType const& request, boost::beast::http::status
     return handoff;
 }
 
-// VFALCO TODO Rewrite to use boost::beast::http::fields
 static bool
-authorized(Port const& port, std::map<std::string, std::string> const& h)
+authorized(Port const& port, boost::beast::http::fields const& headers)
 {
+    auto const isAuthorized = [&port](std::string_view token) {
+        auto const colon = token.find(':');
+
+        if (colon == std::string_view::npos)
+            return false;
+
+        return token.substr(0, colon) == port.user && token.substr(colon + 1) == port.password;
+    };
+
     if (port.user.empty() || port.password.empty())
         return true;
 
-    auto const it = h.find("authorization");
-    if ((it == h.end()) || (!it->second.starts_with("Basic ")))
+    auto const it = headers.find("authorization");
+
+    if (it == headers.end())
         return false;
-    std::string strUserPass64 = it->second.substr(6);
-    strUserPass64 = trimWhitespace(strUserPass64);
-    std::string const strUserPass = base64Decode(strUserPass64);
-    std::string::size_type const nColon = strUserPass.find(':');
-    if (nColon == std::string::npos)
+
+    std::string_view value = it->value();
+
+    if (!value.starts_with("Basic "))
         return false;
-    std::string const strUser = strUserPass.substr(0, nColon);
-    std::string const strPassword = strUserPass.substr(nColon + 1);
-    return strUser == port.user && strPassword == port.password;
+
+    value.remove_prefix(6);
+
+    while (!value.empty() && (value.front() == ' ' || value.front() == '\t'))
+        value.remove_prefix(1);
+
+    while (!value.empty() && (value.back() == ' ' || value.back() == '\t'))
+        value.remove_suffix(1);
+
+    return isAuthorized(base64Decode(value));
 }
 
 ServerHandler::ServerHandler(
@@ -265,22 +277,6 @@ makeOutput(Session& session)
     return [&](std::string_view b) { session.write(b.data(), b.size()); };
 }
 
-static std::map<std::string, std::string>
-buildMap(boost::beast::http::fields const& h)
-{
-    std::map<std::string, std::string> c;
-    for (auto const& e : h)
-    {
-        // key cannot be a std::string_view because it needs to be used in
-        // map and along with iterators
-        std::string key(e.name_string());
-        std::ranges::transform(
-            key, key.begin(), [](auto kc) { return std::tolower(static_cast<unsigned char>(kc)); });
-        c[key] = e.value();
-    }
-    return c;
-}
-
 template <class ConstBufferSequence>
 static std::string
 buffersToString(ConstBufferSequence const& bs)
@@ -307,7 +303,7 @@ ServerHandler::onRequest(Session& session)
     }
 
     // Check user/password authorization
-    if (!authorized(session.port(), buildMap(session.request())))
+    if (!authorized(session.port(), session.request()))
     {
         httpReply(403, "Forbidden", makeOutput(session), app_.getJournal("RPC"));
         session.close(true);
