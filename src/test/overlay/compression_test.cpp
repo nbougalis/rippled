@@ -12,6 +12,7 @@
 #include <xrpld/overlay/detail/ProtocolMessage.h>
 #include <xrpld/overlay/detail/ZeroCopyStream.h>
 
+#include <xrpl/basics/Buffer.h>
 #include <xrpl/basics/Log.h>
 #include <xrpl/basics/Slice.h>
 #include <xrpl/basics/StringUtilities.h>
@@ -111,9 +112,6 @@ public:
         if (!header || header->algorithm == Algorithm::None)
             return;
 
-        std::vector<std::uint8_t> decompressed;
-        decompressed.resize(header->uncompressedSize);
-
         BEAST_EXPECT(header->payloadWireSize == buffer.size() - header->headerSize);
 
         // ZeroCopyInputStream keeps iterators into the buffer sequence, so the
@@ -122,18 +120,30 @@ public:
         ZeroCopyInputStream stream(data);
         stream.Skip(header->headerSize);
 
-        auto const decompressedSize = xrpl::compression::decompress(
-            stream, header->payloadWireSize, decompressed.data(), header->uncompressedSize);
-        BEAST_EXPECT(decompressedSize == header->uncompressedSize);
+        Buffer scratch;
+        auto const compressed =
+            xrpl::compression::contiguous(stream, header->payloadWireSize, scratch);
+        BEAST_EXPECT(compressed.has_value());
+        if (!compressed)
+            return;
+
+        auto const decompressed = xrpl::compression::decompress(
+            header->algorithm, *compressed, header->uncompressedSize, kMaximumMessageSize);
+        BEAST_EXPECT(decompressed.has_value());
+        if (!decompressed)
+            return;
+
+        BEAST_EXPECT(decompressed->size() == header->uncompressedSize);
         auto const proto1 = std::make_shared<T>();
 
-        BEAST_EXPECT(proto1->ParseFromArray(decompressed.data(), decompressedSize));
+        BEAST_EXPECT(
+            proto1->ParseFromArray(decompressed->data(), static_cast<int>(decompressed->size())));
         auto uncompressed = m.getBuffer(Compressed::Off);
         BEAST_EXPECT(
             std::equal(
                 uncompressed.begin() + xrpl::compression::kHeaderBytes,
                 uncompressed.end(),
-                decompressed.begin()));
+                decompressed->data()));
     }
 
     static std::shared_ptr<protocol::TMManifests>

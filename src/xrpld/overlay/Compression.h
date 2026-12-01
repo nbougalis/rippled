@@ -1,11 +1,12 @@
 #pragma once
 
-#include <xrpl/basics/CompressionAlgorithms.h>
-#include <xrpl/basics/Log.h>
-#include <xrpl/beast/utility/instrumentation.h>
+#include <xrpl/basics/Buffer.h>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
+#include <span>
 
 namespace xrpl::compression {
 
@@ -39,83 +40,123 @@ enum class Algorithm : std::uint8_t { None = 0x00, LZ4 = 0x90 };
 enum class Compressed : std::uint8_t { On, Off };
 
 /**
- * Decompress input stream.
- * @tparam InputStream ZeroCopyInputStream
- * @param in Input source stream
- * @param inSize Size of compressed data
- * @param decompressed Buffer to hold decompressed message
- * @param decompressedSize Size of the decompressed buffer
- * @param algorithm Compression algorithm type
- * @return Size of decompressed data or zero if failed to decompress
+ * Returns the room that is always enough to compress an input of a given size.
+ *
+ * @param algorithm The algorithm to compress with. It cannot be
+ *                  Algorithm::None.
+ * @param size The size of the input.
+ * @return The size of the largest result that compress() can have for an
+ *         input of @p size bytes, or std::nullopt if the algorithm cannot
+ *         compress an input that large.
  */
-template <typename InputStream>
-std::size_t
-decompress(
-    InputStream& in,
-    std::size_t inSize,
-    std::uint8_t* decompressed,
-    std::size_t decompressedSize,
-    Algorithm algorithm = Algorithm::LZ4)
-{
-    try
-    {
-        if (algorithm == Algorithm::LZ4)
-        {
-            return xrpl::compression_algorithms::lz4Decompress(
-                in, inSize, decompressed, decompressedSize);
-        }
-
-        // LCOV_EXCL_START
-        JLOG(debugLog().warn()) << "decompress: invalid compression algorithm "
-                                << static_cast<int>(algorithm);
-        UNREACHABLE(
-            "xrpl::compression::decompress : invalid compression "
-            "algorithm");
-        // LCOV_EXCL_STOP
-    }
-    catch (...)  // NOLINT(bugprone-empty-catch)
-    {
-    }
-    return 0;
-}
+[[nodiscard]] std::optional<std::size_t>
+compressBound(Algorithm algorithm, std::size_t size) noexcept;
 
 /**
- * Compress input data.
- * @tparam BufferFactory Callable object or lambda.
- *     Takes the requested buffer size and returns allocated buffer pointer.
- * @param in Data to compress
- * @param inSize Size of the data
- * @param bf Compressed buffer allocator
- * @param algorithm Compression algorithm type
- * @return Size of compressed data, or zero if failed to compress
+ * Compresses data, writing the result at the front of a buffer.
+ *
+ * @param algorithm The algorithm to compress with. It cannot be
+ *                  Algorithm::None.
+ * @param in The data to compress.
+ * @param out The buffer to write to. On success it is advanced past the
+ *            compressed data, so that it begins at the byte that follows it.
+ *            On failure it is left unchanged, and what it holds is
+ *            unspecified.
+ * @return `true` if the compressed data was written, or `false` if the
+ *         algorithm cannot compress @p in or the result does not fit in
+ *         @p out.
  */
-template <class BufferFactory>
-std::size_t
+[[nodiscard]] bool
 compress(
-    void const* in,
-    std::size_t inSize,
-    BufferFactory&& bf,
-    Algorithm algorithm = Algorithm::LZ4)
+    Algorithm algorithm,
+    std::span<std::uint8_t const> in,
+    std::span<std::uint8_t>& out) noexcept;
+
+/**
+ * Decompresses data into a buffer of its own.
+ *
+ * The size of the result is taken from the sender, so nothing is allocated
+ * until it has been checked against @p limit and against what @p in could
+ * decompress to.
+ *
+ * @param algorithm The algorithm that the data was compressed with. It cannot
+ *                  be Algorithm::None.
+ * @param in The compressed data. All of it is used.
+ * @param size The size that the data is said to have once decompressed.
+ * @param limit The largest size that the caller accepts.
+ * @return The decompressed data, or std::nullopt if @p size is zero or more
+ *         than @p limit, or if @p in is not valid compressed data that
+ *         decompresses to exactly @p size bytes.
+ */
+[[nodiscard]] std::optional<Buffer>
+decompress(
+    Algorithm algorithm,
+    std::span<std::uint8_t const> in,
+    std::size_t size,
+    std::size_t limit);
+
+/**
+ * Takes a number of bytes from a stream, as one contiguous block.
+ *
+ * Compressed data has to be contiguous to be decompressed, and a stream hands
+ * out its data in chunks. If the bytes are all in one chunk they are used
+ * where they are; they are copied only if they are spread over several.
+ *
+ * @tparam InputStream A google::protobuf::io::ZeroCopyInputStream.
+ * @param in The stream to read from. On success it is left just past the
+ *           bytes that were taken.
+ * @param size The number of bytes to take.
+ * @param scratch Holds the copy, if one has to be made.
+ * @return The bytes, or std::nullopt if the stream ends before @p size bytes.
+ *         They are valid for as long as both the data that @p in reads from
+ *         and @p scratch are.
+ */
+template <class InputStream>
+[[nodiscard]] std::optional<std::span<std::uint8_t const>>
+contiguous(InputStream& in, std::size_t size, Buffer& scratch)
 {
-    try
+    void const* chunk = nullptr;
+    int chunkSize = 0;
+
+    std::uint8_t* copy = nullptr;
+    std::size_t copied = 0;
+
+    while (in.Next(&chunk, &chunkSize))
     {
-        if (algorithm == Algorithm::LZ4)
+        auto const available = static_cast<std::size_t>(chunkSize);
+        auto const wanted = size - copied;
+        auto const taken = std::min(available, wanted);
+
+        // Whatever this chunk holds beyond what is wanted goes back
+        auto const putBack = [&in, available, taken] {
+            if (available != taken)
+                in.BackUp(static_cast<int>(available - taken));
+        };
+
+        // Everything is in the first chunk that has anything
+        if (copy == nullptr && taken == wanted)
         {
-            return xrpl::compression_algorithms::lz4Compress(
-                in, inSize, std::forward<BufferFactory>(bf));
+            putBack();
+            return std::span{static_cast<std::uint8_t const*>(chunk), size};
         }
 
-        // LCOV_EXCL_START
-        JLOG(debugLog().warn()) << "compress: invalid compression algorithm"
-                                << static_cast<int>(algorithm);
-        UNREACHABLE(
-            "xrpl::compression::compress : invalid compression "
-            "algorithm");
-        // LCOV_EXCL_STOP
+        if (taken == 0)
+            continue;
+
+        if (copy == nullptr)
+            copy = scratch.alloc(size);
+
+        std::copy_n(static_cast<std::uint8_t const*>(chunk), taken, copy + copied);
+        copied += taken;
+
+        if (copied == size)
+        {
+            putBack();
+            return std::span<std::uint8_t const>{copy, size};
+        }
     }
-    catch (...)  // NOLINT(bugprone-empty-catch)
-    {
-    }
-    return 0;
+
+    return std::nullopt;
 }
+
 }  // namespace xrpl::compression
