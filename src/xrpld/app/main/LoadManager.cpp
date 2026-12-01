@@ -1,27 +1,27 @@
 #include <xrpld/app/main/LoadManager.h>
 
 #include <xrpld/app/main/Application.h>
+#include <xrpld/app/main/Watchdog.h>
 
 #include <xrpl/basics/Log.h>
 #include <xrpl/basics/contract.h>
+#include <xrpl/beast/clock/basic_seconds_clock.h>
 #include <xrpl/beast/core/CurrentThreadName.h>
 #include <xrpl/beast/utility/Journal.h>
-#include <xrpl/beast/utility/instrumentation.h>
 #include <xrpl/core/JobQueue.h>
 #include <xrpl/json/json.h>
 #include <xrpl/server/LoadFeeTrack.h>
 #include <xrpl/server/NetworkOPs.h>
 
+#include <atomic>
 #include <chrono>
+#include <cstdint>
 #include <exception>
-#include <memory>
-#include <mutex>
 #include <thread>
 
 namespace xrpl {
 
-LoadManager::LoadManager(Application& app, beast::Journal journal)
-    : app_(app), journal_(journal), armed_(false)
+LoadManager::LoadManager(Application& app, beast::Journal journal) : app_(app), journal_(journal)
 {
 }
 
@@ -33,151 +33,110 @@ LoadManager::~LoadManager()
     }
     catch (std::exception const& ex)
     {
-        // Swallow the exception in a destructor.
+        // Swallow any exception in a destructor.
         JLOG(journal_.warn()) << "std::exception in ~LoadManager.  " << ex.what();
     }
 }
 
-//------------------------------------------------------------------------------
-
-void
-LoadManager::activateStallDetector()
-{
-    std::scoped_lock const sl(mutex_);
-    armed_ = true;
-    lastHeartbeat_ = std::chrono::steady_clock::now();
-}
-
-void
-LoadManager::heartbeat()
-{
-    auto const heartbeat = std::chrono::steady_clock::now();
-    std::scoped_lock const sl(mutex_);
-    lastHeartbeat_ = heartbeat;
-}
-
-//------------------------------------------------------------------------------
-
 void
 LoadManager::start()
 {
-    JLOG(journal_.debug()) << "Starting";
-    XRPL_ASSERT(!thread_.joinable(), "xrpl::LoadManager::start : thread not joinable");
+    if (!run_.exchange(true, std::memory_order_relaxed))
+    {
+        thread_ = std::thread([this] {
+            beast::setCurrentThreadName("LoadManager");
 
-    thread_ = std::thread{&LoadManager::run, this};
+            using namespace std::chrono_literals;
+
+            // Limits how often we log (and dump the job queue) while
+            // overloaded.
+            static constexpr auto kOverloadLogInterval = 60s;
+
+            // Backdated by one interval so the first overload event always
+            // logs.
+            auto lastOverloadLog = beast::BasicSecondsClock::now() - kOverloadLogInterval;
+
+            auto const checkOverload = [this, &lastOverloadLog] {
+                if (app_.getJobQueue().isOverloaded())
+                {
+                    if (auto const now = beast::BasicSecondsClock::now();
+                        now - lastOverloadLog >= kOverloadLogInterval)
+                    {
+                        JLOG(journal_.info())
+                            << "Raising local fee (JQ overload): " << app_.getJobQueue().getJson(0);
+                        lastOverloadLog = now;
+                    }
+
+                    return app_.getFeeTrack().raiseLocalFee();
+                }
+
+                return app_.getFeeTrack().lowerLocalFee();
+            };
+
+            auto t = beast::BasicSecondsClock::now();
+
+            while (run_.load(std::memory_order_relaxed))
+            {
+                // Escalation thresholds, denominated in observation ticks (the
+                // loop runs at 1 Hz, so nominally seconds).
+                static constexpr std::uint64_t kReportingInterval = 10;
+                static constexpr std::uint64_t kFatalLogLimit = 90;
+                static constexpr std::uint64_t kLogicErrorLimit = 600;
+
+                // Check for stalls first: this must not sit behind anything
+                // that could itself block on a wedge (e.g. the fee check below,
+                // which takes JobQueue and LoadFeeTrack locks).
+                if (auto const stalled = app_.watchdog().observe(); stalled >= kReportingInterval)
+                {
+                    // stalled advances exactly once per observation, so this
+                    // modulo reliably fires every kReportingInterval ticks.
+                    if ((stalled % kReportingInterval) == 0)
+                    {
+                        if (stalled < kFatalLogLimit)
+                        {
+                            JLOG(journal_.warn())
+                                << "Server stalled for " << stalled << " seconds.";
+
+                            if (app_.getJobQueue().isOverloaded())
+                            {
+                                JLOG(journal_.warn())
+                                    << "JobQueue: " << app_.getJobQueue().getJson(0);
+                            }
+                        }
+                        else
+                        {
+                            JLOG(journal_.fatal())
+                                << "Server stalled for " << stalled << " seconds.";
+                            JLOG(journal_.fatal()) << "JobQueue: " << app_.getJobQueue().getJson(0);
+                        }
+                    }
+
+                    // The stall has gone on long enough for us to conclude that
+                    // the server is wedged. Terminate unconditionally.
+                    if (stalled >= kLogicErrorLimit)
+                        logicError("Fatal server stall detected");
+                }
+
+                // Instead of a direct call, we should have a way for NetworkOPs
+                // to subscribe to the load manager to intercept this event.
+                if (checkOverload())
+                    app_.getOPs().reportFeeChange();
+
+                t += 1s;
+
+                std::this_thread::sleep_until(t);
+            }
+        });
+    }
 }
 
 void
 LoadManager::stop()
 {
-    {
-        std::scoped_lock const lock(mutex_);
-        stop_ = true;
-        // There is at most one thread waiting on this condition.
-        cv_.notify_all();
-    }
+    run_.store(false, std::memory_order_relaxed);
+
     if (thread_.joinable())
-    {
-        JLOG(journal_.debug()) << "Stopping";
         thread_.join();
-    }
-}
-
-//------------------------------------------------------------------------------
-
-void
-LoadManager::run()
-{
-    beast::setCurrentThreadName("LoadManager");
-
-    using namespace std::chrono_literals;
-    using ClockType = std::chrono::steady_clock;
-
-    auto t = ClockType::now();
-
-    while (true)
-    {
-        t += 1s;
-
-        std::unique_lock sl(mutex_);
-        if (cv_.wait_until(sl, t, [this] { return stop_; }))
-            break;
-
-        // Copy out shared data under a lock.  Use copies outside lock.
-        auto const lastHeartbeat = lastHeartbeat_;
-        auto const armed = armed_;
-        sl.unlock();
-
-        // Measure the amount of time we have been stalled, in seconds.
-        using namespace std::chrono;
-        auto const timeSpentStalled = duration_cast<seconds>(steady_clock::now() - lastHeartbeat);
-
-        static constexpr auto kReportingIntervalSeconds = 10s;
-        static constexpr auto kStallFatalLogMessageTimeLimit = 90s;
-        static constexpr auto kStallLogicErrorTimeLimit = 600s;
-
-        if (armed && (timeSpentStalled >= kReportingIntervalSeconds))
-        {
-            // Report the stalled condition every reportingIntervalSeconds
-            if ((timeSpentStalled % kReportingIntervalSeconds) == 0s)
-            {
-                if (timeSpentStalled < kStallFatalLogMessageTimeLimit)
-                {
-                    JLOG(journal_.warn())
-                        << "Server stalled for " << timeSpentStalled.count() << " seconds.";
-
-                    if (app_.getJobQueue().isOverloaded())
-                    {
-                        JLOG(journal_.warn()) << "JobQueue: " << app_.getJobQueue().getJson(0);
-                    }
-                }
-                else
-                {
-                    JLOG(journal_.fatal())
-                        << "Server stalled for " << timeSpentStalled.count() << " seconds.";
-                    JLOG(journal_.fatal()) << "JobQueue: " << app_.getJobQueue().getJson(0);
-                }
-            }
-
-            // If we go over the stallLogicErrorTimeLimit spent stalled, it
-            // means that the stall resolution code has failed, which qualifies
-            // as a LogicError
-            if (timeSpentStalled >= kStallLogicErrorTimeLimit)
-            {
-                JLOG(journal_.fatal()) << "LogicError: Fatal server stall detected. Stalled time: "
-                                       << timeSpentStalled.count() << "s";
-                JLOG(journal_.fatal()) << "JobQueue: " << app_.getJobQueue().getJson(0);
-                logicError("Fatal server stall detected");
-            }
-        }
-    }
-
-    bool change = false;
-    if (app_.getJobQueue().isOverloaded())
-    {
-        JLOG(journal_.info()) << "Raising local fee (JQ overload): "
-                              << app_.getJobQueue().getJson(0);
-        change = app_.getFeeTrack().raiseLocalFee();
-    }
-    else
-    {
-        change = app_.getFeeTrack().lowerLocalFee();
-    }
-
-    if (change)
-    {
-        // VFALCO TODO replace this with a Listener / observer and
-        // subscribe in NetworkOPs or Application.
-        app_.getOPs().reportFeeChange();
-    }
-}
-
-//------------------------------------------------------------------------------
-
-std::unique_ptr<LoadManager>
-makeLoadManager(Application& app, beast::Journal journal)
-{
-    return std::unique_ptr<LoadManager>{new LoadManager{app, journal}};
 }
 
 }  // namespace xrpl
