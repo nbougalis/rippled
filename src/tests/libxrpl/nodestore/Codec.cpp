@@ -1,6 +1,7 @@
 #include <xrpl/nodestore/detail/codec.h>
 
 #include <xrpl/nodestore/NodeObject.h>
+#include <xrpl/nodestore/detail/Varint.h>
 #include <xrpl/protocol/HashPrefix.h>
 
 #include <gtest/gtest.h>
@@ -11,6 +12,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <span>
+#include <stdexcept>
 #include <utility>
 #include <vector>
 
@@ -70,7 +73,7 @@ TEST(Codec, inner_node_full_roundtrip)
     auto const compressed = nodeobjectCompress(blob.data(), blob.size(), compressBuf);
 
     EXPECT_EQ(codecType(compressed), kTypeInnerNodeFull);
-    EXPECT_EQ(compressed.second, sizeVarint(kTypeInnerNodeFull) + (kHashCount * kHashSize));
+    EXPECT_EQ(compressed.second, sizeof(kTypeInnerNodeFull) + (kHashCount * kHashSize));
 
     nudb::detail::buffer decompressBuf;
     auto const restored = nodeobjectDecompress(compressed.first, compressed.second, decompressBuf);
@@ -92,7 +95,7 @@ TEST(Codec, inner_node_compressed_roundtrip)
     EXPECT_EQ(codecType(compressed), kTypeInnerNodeCompressed);
     EXPECT_EQ(
         compressed.second,
-        sizeVarint(kTypeInnerNodeCompressed) + sizeof(std::uint16_t) + (kNonEmpty * kHashSize));
+        sizeof(kTypeInnerNodeCompressed) + sizeof(std::uint16_t) + (kNonEmpty * kHashSize));
     EXPECT_LT(compressed.second, blob.size());
 
     nudb::detail::buffer decompressBuf;
@@ -143,4 +146,85 @@ TEST(Codec, uncompressed_passthrough)
 
     EXPECT_EQ(restored.second, payload.size());
     EXPECT_EQ(std::memcmp(restored.first, payload.data(), payload.size()), 0);
+}
+
+TEST(Codec, rejects_empty_and_unknown_type)
+{
+    nudb::detail::buffer decompressBuf;
+
+    EXPECT_THROW(nodeobjectDecompress(nullptr, 0, decompressBuf), std::runtime_error);
+
+    // The largest value that a one-byte type can hold, and a byte that would be the start of a
+    // longer varint: neither is a type in use.
+    for (auto const type : std::to_array<std::uint8_t>({0x7F, 0x80}))
+    {
+        auto const blob = std::to_array<std::uint8_t>({type, 0x01, 0x02, 0x03});
+        EXPECT_THROW(
+            nodeobjectDecompress(blob.data(), blob.size(), decompressBuf), std::runtime_error)
+            << "type " << static_cast<unsigned>(type);
+    }
+}
+
+// The size in front of the lz4 data is a varint, and only its canonical encoding is accepted.
+TEST(Codec, lz4_rejects_non_canonical_size)
+{
+    // A payload whose size is the smallest value that needs a two-byte varint
+    static constexpr std::size_t kPayloadSize = 127;
+
+    std::vector<std::uint8_t> const blob(kPayloadSize, 0x2a);
+
+    nudb::detail::buffer compressBuf;
+    auto const compressed = nodeobjectCompress(blob.data(), blob.size(), compressBuf);
+
+    auto const* first = static_cast<std::uint8_t const*>(compressed.first);
+    std::vector<std::uint8_t> record(first, first + compressed.second);
+
+    // The type, then the size as 80 01, then the lz4 data
+    ASSERT_GT(record.size(), 3u);
+    ASSERT_EQ(record[1], 0x80);
+    ASSERT_EQ(record[2], 0x01);
+
+    nudb::detail::buffer decompressBuf;
+    auto const restored = nodeobjectDecompress(record.data(), record.size(), decompressBuf);
+    EXPECT_EQ(restored.second, blob.size());
+
+    // The same size written as the single byte 7F: 127 is not a valid digit
+    record.erase(record.begin() + 2);
+    record[1] = 0x7F;
+
+    EXPECT_THROW(
+        nodeobjectDecompress(record.data(), record.size(), decompressBuf), std::runtime_error);
+}
+
+// A size that is too large for lz4 is rejected, even if its low 32 bits are the real size.
+TEST(Codec, lz4_rejects_oversized_size)
+{
+    static constexpr std::size_t kPayloadSize = 127;
+    static constexpr std::uint64_t kClaimedSize = (std::uint64_t{1} << 32) + kPayloadSize;
+
+    std::vector<std::uint8_t> const blob(kPayloadSize, 0x2a);
+
+    nudb::detail::buffer compressBuf;
+    auto const compressed = nodeobjectCompress(blob.data(), blob.size(), compressBuf);
+
+    auto const* first = static_cast<std::uint8_t const*>(compressed.first);
+    std::vector<std::uint8_t> const record(first, first + compressed.second);
+
+    // The type, the size in two bytes, then the lz4 data
+    ASSERT_GT(record.size(), 3u);
+
+    std::array<std::uint8_t, varint::kMaxBytes> buffer{};
+    std::span<std::uint8_t> unused{buffer};
+    ASSERT_TRUE(varint::write(unused, kClaimedSize));
+    auto const size = std::span(buffer).first(buffer.size() - unused.size());
+
+    // The same record, claiming the larger size
+    std::vector<std::uint8_t> oversized{record[0]};
+    oversized.insert(oversized.end(), size.begin(), size.end());
+    oversized.insert(oversized.end(), record.begin() + 3, record.end());
+
+    nudb::detail::buffer decompressBuf;
+    EXPECT_THROW(
+        nodeobjectDecompress(oversized.data(), oversized.size(), decompressBuf),
+        std::runtime_error);
 }
