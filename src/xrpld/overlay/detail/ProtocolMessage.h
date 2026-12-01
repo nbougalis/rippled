@@ -6,6 +6,7 @@
 #include <xrpld/overlay/detail/MessageRejection.h>
 #include <xrpld/overlay/detail/ZeroCopyStream.h>
 
+#include <xrpl/basics/Buffer.h>
 #include <xrpl/basics/safe_cast.h>
 #include <xrpl/beast/utility/instrumentation.h>
 
@@ -291,28 +292,25 @@ parseMessageContent(MessageHeader const& header, Buffers const& buffers)
     // rejectFromHeader), so a message over a limit, or one the parser would fail, is never built.
     if (header.algorithm != compression::Algorithm::None)
     {
-        // make_unique_for_overwrite skips zero-filling this buffer.
-        auto const payload =
-            std::make_unique_for_overwrite<std::uint8_t[]>(header.uncompressedSize);
-
-        // decompress() either writes every byte of the buffer above, or reports zero, in which
-        // case it's never read.
-        auto const payloadSize = xrpl::compression::decompress(
-            stream,
-            header.payloadWireSize,
-            payload.get(),
-            header.uncompressedSize,
-            header.algorithm);
-
-        if (payloadSize == 0)
+        // The compressed payload is copied only if it is not in one piece
+        Buffer scratch;
+        auto const compressed = compression::contiguous(stream, header.payloadWireSize, scratch);
+        if (!compressed)
             return std::unexpected{ParseFailure{}};
 
-        auto in =
-            google::protobuf::io::CodedInputStream{payload.get(), unsafeCast<int>(payloadSize)};
+        auto const payload = compression::decompress(
+            header.algorithm, *compressed, header.uncompressedSize, kMaximumMessageSize);
+
+        if (!payload)
+            return std::unexpected{ParseFailure{}};
+
+        auto const payloadSize = unsafeCast<int>(payload->size());
+
+        auto in = google::protobuf::io::CodedInputStream{payload->data(), payloadSize};
         if (auto const checked = MessageLimitsBase::checkLimits<T>(in); !checked)
             return std::unexpected{checked.error()};
         m = std::make_shared<T>();
-        if (!m->ParseFromArray(payload.get(), unsafeCast<int>(payloadSize)))
+        if (!m->ParseFromArray(payload->data(), payloadSize))
             return std::unexpected{ParseFailure{}};
     }
     else
