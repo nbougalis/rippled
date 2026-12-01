@@ -19,6 +19,7 @@
 #include <xrpld/app/main/LoadManager.h>
 #include <xrpld/app/main/NodeIdentity.h>
 #include <xrpld/app/main/NodeStoreScheduler.h>
+#include <xrpld/app/main/Watchdog.h>
 #include <xrpld/app/misc/SHAMapStore.h>
 #include <xrpld/app/misc/TxQ.h>
 #include <xrpld/app/misc/ValidatorKeys.h>
@@ -209,6 +210,8 @@ private:
 
 public:
     // NOLINTBEGIN(readability-identifier-naming)
+    Watchdog watchdog_;
+
     std::unique_ptr<Config> config_;
     std::unique_ptr<Logs> logs_;
     std::unique_ptr<TimeKeeper> timeKeeper_;
@@ -264,7 +267,7 @@ public:
     std::unique_ptr<LoadFeeTrack> feeTrack_;
     std::unique_ptr<HashRouter> hashRouter_;
     RCLValidations validations_;
-    std::unique_ptr<LoadManager> loadManager_;
+    LoadManager loadManager_;
     std::unique_ptr<TxQ> txQ_;
     ClosureCounter<void, boost::system::error_code const&> waitHandlerCounter_;
     boost::asio::steady_timer sweepTimer_;
@@ -473,11 +476,7 @@ public:
         , feeTrack_(std::make_unique<LoadFeeTrack>(logs_->journal("LoadManager")))
         , hashRouter_(std::make_unique<HashRouter>(setupHashRouter(*config_), stopwatch()))
         , validations_(ValidationParms(), stopwatch(), *this, logs_->journal("Validations"))
-        , loadManager_(makeLoadManager(
-              *this,
-              logs_->journal("LoadManager"),
-              stopwatch(),
-              LoadManager::kTickInterval))
+        , loadManager_(*this, logs_->journal("LoadManager"))
         , txQ_(std::make_unique<TxQ>(setupTxQ(*config_), logs_->journal("TxQ")))
         , sweepTimer_(getIoContext())
         , entropyTimer_(getIoContext())
@@ -693,10 +692,16 @@ public:
         return masterMutex_;
     }
 
+    Watchdog&
+    watchdog() override
+    {
+        return watchdog_;
+    }
+
     LoadManager&
     getLoadManager() override
     {
-        return *loadManager_;
+        return loadManager_;
     }
 
     resource::Manager&
@@ -1529,7 +1534,7 @@ ApplicationImp::start(bool withTimers)
 
     io_latency_sampler_.start();
     resolver_->start();
-    loadManager_->start();
+    loadManager_.start();
     shaMapStore_->start();
     if (overlay_)
         overlay_->start();
@@ -1549,7 +1554,7 @@ ApplicationImp::run()
         // VFALCO NOTE This seems unnecessary. If we properly refactor the load
         //             manager then the stall detector can just always be
         //             "armed"
-        getLoadManager().activateStallDetector();
+        watchdog_.arm();
     }
 
     isTimeToStop.wait(false, std::memory_order_relaxed);
@@ -1615,7 +1620,7 @@ ApplicationImp::run()
 
     // The order of these stop calls is delicate.
     // Re-ordering them risks undefined behavior.
-    loadManager_->stop();
+    loadManager_.stop();
     shaMapStore_->stop();
     jobQueue_->stop();
     if (overlay_)

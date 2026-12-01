@@ -73,6 +73,7 @@ class STLedgerEntry;
 class TimeKeeper;
 class TransactionMaster;
 class TxQ;
+class Watchdog;
 
 class ValidatorList;
 class ValidatorSite;
@@ -136,6 +137,9 @@ public:
 
     virtual Config&
     config() = 0;
+
+    virtual Watchdog&
+    watchdog() = 0;
 
     virtual std::pair<PublicKey, SecretKey> const&
     nodeIdentity() = 0;
