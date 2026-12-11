@@ -52,7 +52,7 @@
 #include <xrpl/beast/net/IPEndpoint.h>
 #include <xrpl/beast/utility/Zero.h>
 #include <xrpl/beast/utility/instrumentation.h>
-#include <xrpl/beast/utility/rngfill.h>
+#include <xrpl/basics/random.h>
 #include <xrpl/config/Constants.h>
 #include <xrpl/consensus/ConsensusParms.h>
 #include <xrpl/consensus/ConsensusTypes.h>
@@ -5064,16 +5064,18 @@ NetworkOPsImp::unsubManifests(std::uint64_t uSeq)
 bool
 NetworkOPsImp::subServer(InfoSub::Ref isrListener, json::Value& jvResult, bool admin)
 {
-    UInt256 uRandom;
-
     if (standalone_)
         jvResult[jss::stand_alone] = standalone_;
 
-    // CHECKME: is it necessary to provide a random number here?
-    beast::rngfill(uRandom.begin(), uRandom.size(), cryptoPrng());
+    jvResult[jss::random] = [] {
+        UInt256 uRandom;
+        // CHECKME: is it necessary to provide a random number here?
+        randFill(uRandom, cryptoPrng());
+        return to_string(uRandom);
+    }();
 
     auto const& feeTrack = registry_.get().getFeeTrack();
-    jvResult[jss::random] = to_string(uRandom);
+
     jvResult[jss::server_status] = strOperatingMode(admin);
     jvResult[jss::load_base] = feeTrack.getLoadBase();
     jvResult[jss::load_factor] = feeTrack.getLoadFactor();

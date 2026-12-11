@@ -4,7 +4,6 @@
 #include <xrpl/basics/base_uint.h>
 #include <xrpl/basics/random.h>
 #include <xrpl/basics/strHex.h>
-#include <xrpl/beast/utility/rngfill.h>
 #include <xrpl/protocol/AccountID.h>
 #include <xrpl/protocol/KeyType.h>
 #include <xrpl/protocol/PublicKey.h>
@@ -136,7 +135,7 @@ TEST(Seed, construction_from_a_slice_copies_the_bytes)
     for (std::size_t i = 0; i < 64; i++)
     {
         std::array<std::uint8_t, 16> src{};
-        beast::rngfill(src.data(), src.size(), defaultPrng());
+        randFill(src, defaultPrng());
 
         Seed const seed{makeSlice(src)};
         ASSERT_EQ(seed.size(), src.size());
@@ -149,7 +148,7 @@ TEST(Seed, construction_from_a_uint128_copies_the_bytes)
     for (std::size_t i = 0; i < 64; i++)
     {
         UInt128 src;
-        beast::rngfill(src.data(), src.size(), defaultPrng());
+        randFill(src, defaultPrng());
 
         Seed const seed{src};
         ASSERT_EQ(seed.size(), src.size());

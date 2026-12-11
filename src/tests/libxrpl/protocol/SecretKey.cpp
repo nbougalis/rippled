@@ -2,7 +2,7 @@
 
 #include <xrpl/basics/Slice.h>
 #include <xrpl/basics/base_uint.h>
-#include <xrpl/beast/utility/rngfill.h>
+#include <xrpl/basics/random.h>
 #include <xrpl/crypto/csprng.h>
 #include <xrpl/protocol/AccountID.h>
 #include <xrpl/protocol/KeyType.h>
@@ -1269,7 +1269,7 @@ TEST_P(SecretKeySigningTest, signs_and_verifies_random_messages)
         for (std::size_t j = 0; j < 32; j++)
         {
             std::vector<std::uint8_t> data(64 + (8 * i) + j);
-            beast::rngfill(data.data(), data.size(), cryptoPrng());
+            randFill(data, cryptoPrng());
 
             auto sig = sign(pk, sk, makeSlice(data));
 
@@ -1311,7 +1311,7 @@ TEST(SecretKey, secp256k1_signs_and_verifies_random_digests)
         for (std::size_t j = 0; j < 32; j++)
         {
             UInt256 digest;
-            beast::rngfill(digest.data(), digest.size(), cryptoPrng());
+            randFill(digest, cryptoPrng());
 
             auto sig = signDigest(pk, sk, digest);
 

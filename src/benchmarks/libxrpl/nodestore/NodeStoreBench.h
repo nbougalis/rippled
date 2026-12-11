@@ -1,10 +1,10 @@
-// cspell:words rngcpy
 #pragma once
 
 #include <xrpl/basics/Blob.h>
 #include <xrpl/basics/ByteUtilities.h>
 #include <xrpl/basics/FileUtilities.h>
 #include <xrpl/basics/base_uint.h>
+#include <xrpl/basics/random.h>
 #include <xrpl/basics/safe_cast.h>
 #include <xrpl/beast/utility/Journal.h>
 #include <xrpl/beast/xor_shift_engine.h>
@@ -35,21 +35,6 @@
 // Shared helpers for the NodeStore benchmarks.
 namespace xrpl::node_store {
 
-// Fill `bytes` of memory at `buffer` with random bits drawn from `g`.
-inline void
-rngcpy(void* buffer, std::size_t bytes, std::uniform_random_bit_generator auto& g)
-{
-    using ResultType = std::invoke_result_t<decltype(g)&>;
-    while (bytes > 0)
-    {
-        auto const v = g();
-        auto const chunk = std::min(bytes, sizeof(ResultType));
-        std::memcpy(buffer, &v, chunk);
-        buffer = static_cast<std::uint8_t*>(buffer) + chunk;
-        bytes -= chunk;
-    }
-}
-
 /**
  * @brief Deterministic generator of a reproducible sequence of random NodeObjects.
  *
@@ -74,8 +59,8 @@ private:
     makeKey(beast::XorShiftEngine& gen) const
     {
         std::array<unsigned char, UInt256::kBytes> bytes;
+        randFill(bytes, gen);
         bytes[0] = prefix_;
-        rngcpy(bytes.data() + 1, bytes.size() - 1, gen);
         return UInt256{bytes};
     }
 
@@ -105,7 +90,7 @@ public:
         beast::XorShiftEngine gen(n);
         auto key = makeKey(gen);
         Blob value(size(gen));
-        rngcpy(value.data(), value.size(), gen);
+        randFill(value, gen);
         // discrete_distribution::operator() is non-const; a copy is cheap next
         // to the allocation it would otherwise repeat.
         auto type = kType;

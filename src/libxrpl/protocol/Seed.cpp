@@ -4,7 +4,7 @@
 #include <xrpl/basics/Slice.h>
 #include <xrpl/basics/base_uint.h>
 #include <xrpl/basics/contract.h>
-#include <xrpl/beast/utility/rngfill.h>
+#include <xrpl/basics/random.h>
 #include <xrpl/crypto/RFC1751.h>
 #include <xrpl/crypto/csprng.h>
 #include <xrpl/crypto/secure_erase.h>
@@ -48,7 +48,7 @@ Seed
 randomSeed()
 {
     std::array<std::uint8_t, 16> buffer{};
-    beast::rngfill(buffer.data(), buffer.size(), cryptoPrng());
+    randFill(buffer, cryptoPrng());
     Seed const seed(makeSlice(buffer));
     secureErase(buffer.data(), buffer.size());
     return seed;

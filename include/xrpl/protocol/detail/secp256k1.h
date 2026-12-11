@@ -1,7 +1,7 @@
 #pragma once
 
 #include <xrpl/basics/contract.h>
-#include <xrpl/beast/utility/rngfill.h>
+#include <xrpl/basics/random.h>
 #include <xrpl/crypto/csprng.h>
 #include <xrpl/crypto/secure_erase.h>
 
@@ -62,7 +62,7 @@ secp256k1Context()
         // secret keys.
         std::array<unsigned char, 32> seed{};
 
-        beast::rngfill(seed.data(), seed.size(), cryptoPrng());
+        randFill(seed, cryptoPrng());
 
         if (secp256k1_context_randomize(ctx, seed.data()) != 1)
             logicError("secp256k1: failed to randomize context");

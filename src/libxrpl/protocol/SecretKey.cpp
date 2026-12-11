@@ -5,7 +5,7 @@
 #include <xrpl/basics/base_uint.h>
 #include <xrpl/basics/contract.h>
 #include <xrpl/basics/strHex.h>
-#include <xrpl/beast/utility/rngfill.h>
+#include <xrpl/basics/random.h>
 #include <xrpl/crypto/csprng.h>
 #include <xrpl/crypto/secure_erase.h>
 #include <xrpl/protocol/KeyType.h>
@@ -274,7 +274,7 @@ SecretKey
 randomSecretKey()
 {
     std::uint8_t buf[32];
-    beast::rngfill(buf, sizeof(buf), cryptoPrng());
+    randFill(buf, cryptoPrng());
     SecretKey const sk(Slice{buf, sizeof(buf)});
     secureErase(buf, sizeof(buf));
     return sk;

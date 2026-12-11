@@ -15,6 +15,7 @@
 #include <xrpl/basics/Log.h>
 #include <xrpl/basics/Slice.h>
 #include <xrpl/basics/base_uint.h>
+#include <xrpl/basics/random.h>
 #include <xrpl/beast/utility/Journal.h>
 #include <xrpl/beast/utility/instrumentation.h>
 #include <xrpl/core/Job.h>
@@ -1369,8 +1370,7 @@ struct PeerDataCounts
     {
         auto sample = std::vector<std::pair<std::shared_ptr<Peer>, int>>{};
         sample.reserve(std::min(n, counts.size()));
-        std::minstd_rand rng{std::random_device{}()};
-        std::ranges::sample(counts, std::back_inserter(sample), n, rng);
+        std::ranges::sample(counts, std::back_inserter(sample), n, defaultPrng());
         std::ranges::stable_sort(
             sample, std::ranges::greater{}, [](auto const& p) { return p.second; });
         for (auto const& entry : sample)

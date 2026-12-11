@@ -4,7 +4,7 @@
 #include <xrpl/basics/Slice.h>
 #include <xrpl/basics/StringUtilities.h>
 #include <xrpl/basics/base_uint.h>
-#include <xrpl/beast/utility/rngfill.h>
+#include <xrpl/basics/random.h>
 #include <xrpl/crypto/csprng.h>
 #include <xrpl/protocol/KeyType.h>
 #include <xrpl/protocol/SecretKey.h>
@@ -595,7 +595,7 @@ TEST(PublicKey, verify_digest_rejects_malformed_der)
     auto const [pk, sk] = randomKeyPair(KeyType::Secp256k1);
 
     UInt256 digest;
-    beast::rngfill(digest.data(), digest.size(), cryptoPrng());
+    randFill(digest, cryptoPrng());
 
     for (auto const& c : kMalformedDerCases)
     {
@@ -614,7 +614,7 @@ TEST(PublicKey, verify_digest_rejects_non_strict_der_of_a_valid_signature)
     auto const [pk, sk] = randomKeyPair(KeyType::Secp256k1);
 
     UInt256 digest;
-    beast::rngfill(digest.data(), digest.size(), cryptoPrng());
+    randFill(digest, cryptoPrng());
 
     auto const sig = signDigest(pk, sk, digest);
     Blob const good(sig.data(), sig.data() + sig.size());

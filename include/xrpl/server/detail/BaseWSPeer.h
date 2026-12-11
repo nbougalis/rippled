@@ -3,7 +3,7 @@
 #include <xrpl/basics/safe_cast.h>
 #include <xrpl/beast/utility/Journal.h>
 #include <xrpl/beast/utility/instrumentation.h>
-#include <xrpl/beast/utility/rngfill.h>
+#include <xrpl/basics/random.h>
 #include <xrpl/crypto/csprng.h>
 #include <xrpl/protocol/BuildInfo.h>
 #include <xrpl/server/Handoff.h>
@@ -470,7 +470,7 @@ BaseWSPeer<Handler, Impl>::onTimer(ErrorCode ec)
             closeOnTimer_ = true;
             pingActive_ = true;
             // cryptographic is probably overkill..
-            beast::rngfill(payload_.begin(), payload_.size(), cryptoPrng());
+            randFill(std::as_writable_bytes(std::span{payload_}), cryptoPrng());
             impl().ws_.async_ping(
                 payload_,
                 bind_executor(strand_, [self = impl().shared_from_this()](ErrorCode const& ec) {
