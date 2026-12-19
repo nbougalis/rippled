@@ -135,17 +135,27 @@ indexHash(LedgerNameSpace space, Args const&... args)
     return sha512Half(safeCast<std::uint16_t>(space), args...);
 }
 
+
+namespace {
 /**
  * Fixed-capacity FIFO memoizer, Key -> UInt256.
  *
  * Linear scan over the occupied slots; a miss overwrites the oldest
  * slot. No allocation, constexpr default constructor and trivial
  * destructor, so it can be `constinit thread_local`.
+ *
+ * @tparam Key The inputs of the keylet. It must be copyable, comparable
+ *             for equality and trivially destructible, and it must be
+ *             possible to hash it with `indexHash`.
+ * @tparam N The capacity of the cache, in entries. It must be either be
+ *           a power of 2 in the range [4, 64], or zero to disable the
+ *           cache.
  */
 template <class Key, std::uint8_t N>
     requires(
-        std::has_single_bit(N) && N <= 64 && std::equality_comparable<Key> &&
-        std::is_trivially_destructible_v<Key> && std::copyable<Key>)
+        (N == 0 || (N >= 4 && N <= 64 && std::has_single_bit(N))) &&
+        std::equality_comparable<Key> && std::copyable<Key> &&
+        std::is_trivially_destructible_v<Key>)
 class KeyletCache
 {
     struct Entry
@@ -155,31 +165,45 @@ class KeyletCache
     };
 
     LedgerNameSpace space_;
-    std::size_t curr_ = 0;  // insertions so far
+    std::size_t insertions_ = 0;
     std::array<Entry, N> cache_{};
 
 public:
+    /**
+     * Construct an empty cache.
+     *
+     * @param space The ledger namespace under which every key of this cache is hashed.
+     */
     constexpr explicit KeyletCache(LedgerNameSpace space) noexcept : space_(space)
     {
     }
 
+    /**
+     * Return the hash of a key, and store it when it is not yet in the cache.
+     *
+     * The lookup scans from the newest entry. A miss overwrites the oldest entry.
+     *
+     * @param key The inputs of the keylet.
+     * @return The keylet hash of the key in the namespace of this cache.
+     */
     [[nodiscard]] UInt256
     operator()(Key const& key) noexcept
     {
-        auto const n = std::min(curr_, cache_.size());
-
-        for (std::size_t i = 1; i <= n; ++i)
+        if constexpr (N != 0)
         {
-            if (auto const& e = cache_[(curr_ - i) % cache_.size()]; e.key == key)
-                return e.id;
+            auto const n = std::min(insertions_, cache_.size());
+
+            for (std::size_t i = 1; i <= n; ++i)
+            {
+                if (auto const& e = cache_[(insertions_ - i) % cache_.size()]; e.key == key)
+                    return e.id;
+            }
         }
 
         auto const ret = indexHash(space_, key);
 
-        auto const index = curr_++ % cache_.size();
-
-        cache_[index].key = key;
-        cache_[index].id = ret;
+        if constexpr (N != 0)
+            cache_[insertions_++ % cache_.size()] = Entry{.key = key, .id = ret};
 
         return ret;
     }
@@ -195,26 +219,55 @@ public:
 
 struct LineKey
 {
+    /**
+     * The two accounts sharing this trust line, lowest first.
+     *
+     * @note Because a trust line is fully bidirectional, it must have the same
+     *       keylet, regardless of the "order" in which accounts appear when it
+     *       is accessed. We store the numerically smallest account first which
+     *       ensures a consistent hashing order.
+     */
     std::pair<AccountID, AccountID> accounts;
+
+    /**
+     * The currency of the trust line.
+     */
     Currency currency;
 
+    /**
+     * Construct an empty key.
+     */
     constexpr LineKey() = default;
 
-    // A trust line is shared between two accounts; while we typically think of
-    // these as an "issuer" and a "holder", that does not affect how the ledger
-    // represents lines and the relationship is fully bidirectional.
-    //
-    // So that we can generate a unique ID for a trust line, for whichever side
-    // of the line we are looking at, we define a "canonical" order for the two
-    // accounts (smallest then largest) so we can hash them in that order:
+    /**
+     * Construct the key of a trust line.
+     *
+     * @param a One account of the line.
+     * @param b The other account of the line.
+     * @param c The currency of the line.
+     *
+     * The order of accounts does not matter.
+     */
     constexpr LineKey(AccountID const& a, AccountID const& b, Currency const& c) noexcept
         : accounts(std::minmax(a, b)), currency(c)
     {
     }
 
+    /**
+     * Compare two keys.
+     *
+     * @return True if both keys have the same accounts and currency.
+     */
     bool
     operator==(LineKey const&) const = default;
 
+    /**
+     * Feed the key to a hasher, so it hashes like the arguments of `indexHash`.
+     *
+     * @tparam Hasher The type of the hasher.
+     * @param h The hasher.
+     * @param k The key to hash.
+     */
     template <class Hasher>
     friend void
     hash_append(Hasher& h, LineKey const& k) noexcept
@@ -224,9 +277,21 @@ struct LineKey
     }
 };
 
+/**
+ * The cache for AccountIDs keylets
+ */
 constinit thread_local KeyletCache<AccountID, 16> gAccountMemo{LedgerNameSpace::Account};
+
+/**
+ * The cache for RippleState (aka trust line) keylets
+ */
 constinit thread_local KeyletCache<LineKey, 16> gLineMemo{LedgerNameSpace::TrustLine};
+
+/**
+ * The cache for Owner Directory keylets
+ */
 constinit thread_local KeyletCache<AccountID, 16> gOwnerDirMemo{LedgerNameSpace::OwnerDir};
+}  // namespace
 
 UInt256
 getBookBase(Book const& book)
