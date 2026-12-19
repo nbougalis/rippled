@@ -270,7 +270,7 @@ struct LineKey
      */
     template <class Hasher>
     friend void
-    hash_append(Hasher& h, LineKey const& k) noexcept
+    hash_append(Hasher& h, LineKey const& k) noexcept  // NOLINT(readability-identifier-naming)
     {
         using beast::hash_append;
         hash_append(h, k.accounts.first, k.accounts.second, k.currency);
