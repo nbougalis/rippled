@@ -134,8 +134,7 @@ kSizedItems
     {SizedItem::OpenFinalLimit,     {{      8,      16,      32,      64,     128 }}},
     {SizedItem::BurstSize,          {{      4,       8,      16,      32,      48 }}},
     {SizedItem::RamSizeGb,          {{      6,       8,      12,      24,       0 }}},
-    }
-};
+},};
 // clang-format on
 
 // Ensure that the order of entries in the table corresponds to the

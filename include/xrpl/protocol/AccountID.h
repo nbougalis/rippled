@@ -10,7 +10,6 @@
 #include <xrpl/protocol/SField.h>
 #include <xrpl/protocol/json_get_or_throw.h>
 
-#include <cstddef>
 #include <functional>
 #include <optional>
 #include <ostream>
