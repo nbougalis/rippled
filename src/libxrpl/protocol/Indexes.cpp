@@ -135,7 +135,6 @@ indexHash(LedgerNameSpace space, Args const&... args)
     return sha512Half(safeCast<std::uint16_t>(space), args...);
 }
 
-
 namespace {
 /**
  * Fixed-capacity FIFO memoizer, Key -> UInt256.
