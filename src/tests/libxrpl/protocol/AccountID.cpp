@@ -134,4 +134,3 @@ TEST(AccountID, base58_cache_replaces_encodings_of_different_lengths)
         check(acct);
     }
 }
-
